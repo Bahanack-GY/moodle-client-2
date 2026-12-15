@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2023"],
+    // TS >=6 no longer auto-includes every @types package; opt in explicitly.
+    // Browser packages (packages/ui) override this with [].
+    "types": ["node"],
+
+    // Source imports use real `.ts` extensions; emitted JS gets `.js`.
+    // Lets the same files run under tsc, Vite, and Node's type stripping.
+    "rewriteRelativeImportExtensions": true,
+
+    // NestJS dependency injection reads constructor types from decorator metadata.
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+
+    // Project references (tsc -b) need declarations + composite in each package.
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+
+    "strict": true,
+    "noImplicitOverride": true,
+    "noUncheckedIndexedAccess": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true
+  }
+}

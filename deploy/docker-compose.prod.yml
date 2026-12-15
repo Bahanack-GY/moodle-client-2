@@ -1,0 +1,226 @@
+# Moodle Client: PRODUCTION server stack.
+#
+#   caddy       HTTPS (Let's Encrypt), web app, reverse proxy /api -> central, /rtc -> livekit
+#   central     central NestJS server (runs its database migrations on start)
+#   central-db  PostgreSQL 16 for the central server
+#   livekit     realtime chat delivery + audio/video calls
+#   moodle      OPTIONAL (profile "moodle"): a Moodle site + its PostgreSQL, for
+#   moodle-db   schools without their own Moodle. Moodle's cron runs inside
+#               the moodle container (the image's built-in runit "cron" service).
+#
+# Use from this folder (deploy/), with a filled-in .env (copy .env.prod.example):
+#   ./scripts/install.sh                                   first install
+#   docker compose -f docker-compose.prod.yml ps           status
+#   docker compose -f docker-compose.prod.yml logs -f central
+# The bundled Moodle is enabled by COMPOSE_PROFILES=moodle in .env.
+# Full guide (French): docs/deploy/serveur-en-ligne.md
+
+name: moodle-client-prod
+
+x-restart: &restart
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+services:
+  caddy:
+    <<: *restart
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+      args:
+        VITE_MOODLE_URL: ${MOODLE_URL:-}
+    image: moodle-client-web:${MC_IMAGE_TAG:-local}
+    # Caddyfile.moodle = Caddyfile + the bundled Moodle's site.
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile${COMPOSE_PROFILES:+.moodle}", "--adapter", "caddyfile"]
+    depends_on:
+      central:
+        condition: service_healthy
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp" # HTTP/3
+      # Bundled Moodle on a LAN without a domain only (MOODLE_SITE_ADDRESS=http://:8081).
+      - "${MOODLE_LAN_PORT:-8081}:8081"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-${DOMAIN:?DOMAIN must be set in .env}}
+      MOODLE_SITE_ADDRESS: ${MOODLE_SITE_ADDRESS:-${MOODLE_DOMAIN:-moodle.${DOMAIN}}}
+      CADDY_GLOBAL_EXTRA: ${CADDY_GLOBAL_EXTRA:-}
+    volumes:
+      - ./caddy:/etc/caddy:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      default:
+        # Containers (central) reach the bundled Moodle by its public name
+        # through Caddy, without leaving the server.
+        aliases:
+          - ${MOODLE_DOMAIN:-moodle.${DOMAIN}}
+
+  central:
+    <<: *restart
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.central
+    image: moodle-client-central:${MC_IMAGE_TAG:-local}
+    depends_on:
+      central-db:
+        condition: service_healthy
+    environment:
+      CENTRAL_PORT: "5000"
+      DATABASE_URL: postgresql://mc:${CENTRAL_DB_PASSWORD:?}@central-db:5432/moodle_client_central?schema=public
+      JWT_SECRET: ${JWT_SECRET:?}
+      JWT_TTL_SECONDS: ${JWT_TTL_SECONDS:-3600}
+      TOKEN_ENC_KEY: ${TOKEN_ENC_KEY:?}
+      WEB_ORIGINS: ${PUBLIC_URL:-https://${DOMAIN}}
+      AUTH_RATE_LIMIT_PER_MIN: ${AUTH_RATE_LIMIT_PER_MIN:-5}
+      # Caddy sits in front: rate limits count the real client (X-Forwarded-For), not Caddy.
+      TRUST_PROXY: "loopback, uniquelocal"
+      MIRROR_MAX_AGE_SEC: ${MIRROR_MAX_AGE_SEC:-180}
+      CALL_RING_TIMEOUT_SEC: ${CALL_RING_TIMEOUT_SEC:-30}
+      SUPERADMIN_USERNAMES: ${SUPERADMIN_USERNAMES:-admin}
+      MOODLE_URL: ${MOODLE_URL:?MOODLE_URL must be set in .env}
+      MOODLE_SERVICE: ${MOODLE_SERVICE:-moodle_mobile_app}
+      # Given to clients (browser and desktop): the public websocket address.
+      LIVEKIT_URL: ${LIVEKIT_PUBLIC_URL:-wss://${DOMAIN}}
+      # Used by the server itself: straight to the container.
+      LIVEKIT_API_URL: http://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?}
+      # Test setups only (Caddy's internal CA): trust extra certificates.
+      NODE_EXTRA_CA_CERTS: ${CENTRAL_EXTRA_CA_CERTS:-}
+      # Self-registration (ADR-013): teacher KYC documents, private, deleted after the decision.
+      REGISTRATION_FILES_DIR: /data/registration
+      REGISTRATION_RATE_LIMIT_PER_HOUR: ${REGISTRATION_RATE_LIMIT_PER_HOUR:-5}
+    volumes:
+      - central-registration:/data/registration
+    expose:
+      - "5000"
+
+  central-db:
+    <<: *restart
+    image: postgres:16.16-alpine
+    environment:
+      POSTGRES_DB: moodle_client_central
+      POSTGRES_USER: mc
+      POSTGRES_PASSWORD: ${CENTRAL_DB_PASSWORD:?}
+    volumes:
+      - central-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mc -d moodle_client_central"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  livekit:
+    <<: *restart
+    image: livekit/livekit-server:v1.14.0
+    command: ["--config", "/etc/livekit.yaml"]
+    environment:
+      # "<key>: <secret>" (the secret must be at least 32 characters).
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?}: ${LIVEKIT_API_SECRET:?}"
+    configs:
+      - source: livekit-config
+        target: /etc/livekit.yaml
+    ports:
+      # Media goes straight to LiveKit, not through Caddy. Keep these numbers:
+      # LiveKit announces 7881/7882 to the clients.
+      - "${LIVEKIT_TCP_PORT:-7881}:7881/tcp" # ICE over TCP (fallback when UDP is blocked)
+      - "${LIVEKIT_UDP_PORT:-7882}:7882/udp" # all WebRTC media, multiplexed on one UDP port
+    # Signalling (7880) is only reached through Caddy (wss://<DOMAIN>/rtc).
+    expose:
+      - "7880"
+
+  # ---------------------------------------------------------------- optional Moodle
+  moodle-db:
+    <<: *restart
+    profiles: ["moodle"]
+    # Moodle 5.3 requires PostgreSQL >= 17.
+    image: postgres:17.12-alpine
+    environment:
+      POSTGRES_DB: moodle
+      POSTGRES_USER: moodle
+      POSTGRES_PASSWORD: ${MOODLE_DB_PASSWORD:-}
+    volumes:
+      - moodle-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U moodle -d moodle"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  moodle:
+    <<: *restart
+    profiles: ["moodle"]
+    image: erseco/alpine-moodle:v5.3.2
+    depends_on:
+      moodle-db:
+        condition: service_healthy
+    environment:
+      # Moodle's own address (wwwroot): must be MOODLE_URL exactly.
+      SITE_URL: ${MOODLE_URL:-}
+      # Behind Caddy, which terminates HTTPS. "false" for a plain-http LAN.
+      SSLPROXY: ${MOODLE_SSLPROXY:-true}
+      # LAN on a port (http://<ip>:8081): "true", else Moodle redirects in a loop
+      # (it sees port 8080 behind Caddy, not the port in its address).
+      REVERSEPROXY: ${MOODLE_REVERSEPROXY:-false}
+      REAL_IP_FROM: 172.16.0.0/12,10.0.0.0/8,192.168.0.0/16
+      DB_TYPE: pgsql
+      DB_HOST: moodle-db
+      DB_PORT: "5432"
+      DB_NAME: moodle
+      DB_USER: moodle
+      DB_PASS: ${MOODLE_DB_PASSWORD:-}
+      MOODLE_USERNAME: ${MOODLE_ADMIN_USERNAME:-admin}
+      MOODLE_PASSWORD: ${MOODLE_ADMIN_PASSWORD:-}
+      MOODLE_EMAIL: ${MOODLE_ADMIN_EMAIL:-admin@example.invalid}
+      # No spaces (the image passes it to the installer unquoted).
+      MOODLE_SITENAME: ${MOODLE_SITENAME:-Moodle}
+      MOODLE_LANGUAGE: ${MOODLE_LANGUAGE:-fr}
+      MOODLE_MAIL_NOREPLY_ADDRESS: ${MOODLE_NOREPLY_ADDRESS:-noreply@example.invalid}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_PROTOCOL: ${SMTP_PROTOCOL:-}
+      # Applies the Moodle upgrade when the image tag above changes.
+      AUTO_UPDATE_MOODLE: "true"
+    volumes:
+      - moodle-data:/var/www/moodledata
+      - moodle-html:/var/www/html
+      # Moodle Client hook: web services + authoring plugin, at every start.
+      - ./moodle/90-moodle-client.sh:/docker-entrypoint-init.d/90-moodle-client.sh:ro
+      - ./moodle/moodle-client-setup.php:/opt/moodle-client/moodle-client-setup.php:ro
+      # TODO(local_mcauthoring): teacher-authoring plugin, from the repository
+      # for now (see moodle/90-moodle-client.sh).
+      - ../infra/moodle/local_mcauthoring:/opt/moodle-client/local_mcauthoring:ro
+
+configs:
+  livekit-config:
+    content: |
+      # Generated from .env by docker compose (see docker-compose.prod.yml).
+      port: 7880
+      log_level: info
+      rtc:
+        tcp_port: 7881
+        # One UDP port for all media (no 50000-60000 range to open).
+        udp_port: 7882
+        # VPS: discover the public IP (STUN). LAN: false + LIVEKIT_NODE_IP.
+        use_external_ip: ${LIVEKIT_USE_EXTERNAL_IP:-true}
+        node_ip: "${LIVEKIT_NODE_IP:-}"
+      room:
+        empty_timeout: 300
+      # TURN/TLS (strict networks that block UDP and port 7881): see
+      # docs/deploy/serveur-en-ligne.md, section "Appels qui ne se connectent pas".
+      turn:
+        enabled: false
+
+volumes:
+  caddy-data:
+  central-registration:
+  caddy-config:
+  central-db-data:
+  moodle-db-data:
+  moodle-data:
+  moodle-html:

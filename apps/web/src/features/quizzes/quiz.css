@@ -1,0 +1,45 @@
+/* Moodle question HTML inside the quiz player (sanitised by lib/quiz-html.ts).
+   Solid token colours only (no gradients); 44px answer rows; visible focus. */
+.quiz-question { color: var(--foreground); font-size: 0.9375rem; line-height: 1.5rem; overflow-wrap: anywhere; }
+.quiz-question .info { display: none; }
+.quiz-question .accesshide,
+.quiz-question .visually-hidden,
+.quiz-question .sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.quiz-question .qtext { font-size: 1.125rem; line-height: 1.75rem; font-weight: 600; margin-bottom: 1.25rem; }
+.quiz-question .qtext p { margin: 0 0 0.5rem; }
+.quiz-question fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.quiz-question legend { font-size: 0.8125rem; line-height: 1.125rem; color: var(--muted-foreground); margin-bottom: 0.5rem; padding: 0; }
+/* Big tappable answer cards (same radius, borders and tints as the rest of the app). */
+.quiz-question .answer { display: flex; flex-direction: column; gap: 0.625rem; }
+.quiz-question .answer > div {
+  display: flex; align-items: center; gap: 0.875rem; min-height: 3.5rem;
+  padding: 0.75rem 1rem; border-radius: 1rem; border: 1px solid var(--border-strong);
+  background: var(--card); cursor: pointer; font-size: 1rem; font-weight: 500;
+  transition: background-color 120ms, border-color 120ms;
+}
+.quiz-question .answer > div:hover { background: var(--muted); }
+.quiz-question .answer > div:has(input:checked) {
+  border-color: var(--primary); background: var(--primary-subtle); box-shadow: inset 0 0 0 1px var(--primary);
+}
+.quiz-question .answer label,
+.quiz-question .answer [data-region='answer-label'] { flex: 1; cursor: pointer; display: flex; gap: 0.25rem; }
+.quiz-question .answernumber { font-weight: 700; }
+.quiz-question input[type='radio'],
+.quiz-question input[type='checkbox'] {
+  width: 1.25rem; height: 1.25rem; margin: 0; flex-shrink: 0; cursor: pointer; accent-color: var(--primary);
+}
+.quiz-question input[type='text'],
+.quiz-question input[type='number'],
+.quiz-question select,
+.quiz-question textarea {
+  min-height: 3.25rem; width: min(100%, 24rem); border-radius: 1rem; border: 1px solid var(--border-strong);
+  background: var(--input); color: var(--foreground); padding: 0.5rem 0.875rem; font: inherit; font-size: 1rem;
+}
+.quiz-question :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.quiz-question img { max-width: 100%; height: auto; border-radius: 12px; }
+.quiz-question table { border-collapse: collapse; }
+.quiz-question td, .quiz-question th { border: 1px solid var(--border); padding: 0.25rem 0.5rem; }
+@media (prefers-reduced-motion: reduce) { .quiz-question .answer > div { transition: none; } }

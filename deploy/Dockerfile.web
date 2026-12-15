@@ -1,0 +1,50 @@
+# syntax=docker/dockerfile:1
+#
+# Web client (apps/web) + reverse proxy, in one image: Caddy serves the built
+# React app and forwards /api to the central server and /rtc to LiveKit.
+#
+#   Build context = the repository root:
+#     docker build -f deploy/Dockerfile.web -t moodle-client-web .
+#   (docker-compose.prod.yml does this for you.)
+#
+# The web app calls the API on its own origin (VITE_API_URL=/api/v1), so the
+# same image works for any domain, and for a LAN address.
+# The Caddyfile itself is mounted at run time (deploy/caddy/).
+
+ARG NODE_IMAGE=node:24.24.0-bookworm-slim
+ARG CADDY_IMAGE=caddy:2.11.9-alpine
+
+# ------------------------------------------------------------------ build
+FROM ${NODE_IMAGE} AS build
+ARG PNPM_VERSION=12.4.1
+RUN npm install -g pnpm@${PNPM_VERSION} && pnpm --version
+ENV CI=true
+WORKDIR /repo
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json tsconfig.base.json ./
+COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
+COPY apps/desktop/package.json apps/desktop/
+COPY packages/core/package.json packages/core/
+COPY packages/db/package.json packages/db/
+COPY packages/moodle/package.json packages/moodle/
+COPY packages/sync/package.json packages/sync/
+COPY packages/types/package.json packages/types/
+RUN --mount=type=cache,id=mc-pnpm-store,target=/pnpm-store \
+    pnpm install --frozen-lockfile --ignore-scripts --store-dir /pnpm-store --filter "@mc/web..."
+
+COPY packages/types packages/types
+COPY apps/web apps/web
+
+# Public Moodle address for the "Mot de passe oublié ?" / "Ouvrir mon profil
+# Moodle" links. Empty = links hidden.
+ARG VITE_MOODLE_URL=""
+# Same origin: Caddy routes /api/* to the central server.
+ENV VITE_API_URL=/api/v1 \
+    VITE_MOODLE_URL=${VITE_MOODLE_URL}
+RUN pnpm --filter @mc/web build \
+ && test -f apps/web/dist/index.html
+
+# ------------------------------------------------------------------ runtime
+FROM ${CADDY_IMAGE} AS runtime
+COPY --from=build /repo/apps/web/dist /srv

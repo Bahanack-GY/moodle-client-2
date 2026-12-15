@@ -1,0 +1,29 @@
+{
+  // Pre-configured development environment (VS Code "Dev Containers" or GitHub Codespaces).
+  // Node 24 + Docker inside the container; the setup script installs everything else.
+  "name": "Moodle Client 2",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:24",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  "forwardPorts": [5000, 5173, 8080, 8025, 7880],
+  "portsAttributes": {
+    "5000": { "label": "Central API" },
+    "5173": { "label": "Web app" },
+    "8080": { "label": "Moodle (dev)" },
+    "8025": { "label": "Mailpit" },
+    "7880": { "label": "LiveKit" }
+  },
+  "postCreateCommand": "node scripts/setup.mjs",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "Prisma.prisma",
+        "bradlc.vscode-tailwindcss",
+        "ms-playwright.playwright",
+        "esbenp.prettier-vscode",
+        "bierner.markdown-mermaid"
+      ]
+    }
+  }
+}

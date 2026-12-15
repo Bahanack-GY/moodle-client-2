@@ -1,0 +1,13 @@
+{
+  // Solution file: `tsc -b` at the root builds every Node-side project in
+  // dependency order. The web app is built by Vite instead (see apps/web).
+  "files": [],
+  "references": [
+    { "path": "packages/types" },
+    { "path": "packages/sync" },
+    { "path": "packages/moodle" },
+    { "path": "packages/core" },
+    { "path": "apps/server" },
+    { "path": "apps/desktop" }
+  ]
+}

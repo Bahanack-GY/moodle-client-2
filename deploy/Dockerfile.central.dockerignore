@@ -1,0 +1,18 @@
+# Build context = repository root. Keep it small and NEVER send secrets.
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/*.log
+**/.env
+**/.env.*
+packages/db/generated
+apps/desktop
+!apps/desktop/package.json
+apps/web
+!apps/web/package.json
+docs
+infra
+scripts
+.github
+deploy
+!deploy/central/entrypoint.sh

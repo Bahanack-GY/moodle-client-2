@@ -1,0 +1,94 @@
+# Local dev stack for Moodle Client 2.
+#   moodle + moodle-db : a throwaway Moodle to develop/test the REST integration against
+#   central-db         : Postgres for OUR central NestJS server (apps/server)
+#
+#   pnpm moodle:up     # Moodle + its DB (first start installs Moodle: ~2-4 min)
+#   pnpm stack:up      # everything, incl. central Postgres
+#   pnpm moodle:setup  # enable web services + REST + mobile service, seed test users/course
+#
+# Credentials below are DEV-ONLY defaults; override any of them in the root .env.
+# Note: the Bitnami images used by many tutorials are no longer published on
+# Docker Hub (2025); erseco/alpine-moodle is maintained and supports Postgres.
+
+name: moodle-client
+
+services:
+  moodle-db:
+    # Moodle 5.3 requires PostgreSQL >= 17.
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: moodle
+      POSTGRES_USER: moodle
+      POSTGRES_PASSWORD: ${MOODLE_DB_PASSWORD:-moodle_db_dev}
+    volumes:
+      - moodle-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U moodle -d moodle"]
+      interval: 5s
+      retries: 20
+
+  moodle:
+    image: erseco/alpine-moodle:latest
+    depends_on:
+      moodle-db:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      SITE_URL: http://localhost:8080
+      DB_TYPE: pgsql
+      DB_HOST: moodle-db
+      DB_PORT: "5432"
+      DB_NAME: moodle
+      DB_USER: moodle
+      DB_PASS: ${MOODLE_DB_PASSWORD:-moodle_db_dev}
+      MOODLE_USERNAME: ${MOODLE_ADMIN_USERNAME:-admin}
+      MOODLE_PASSWORD: ${MOODLE_ADMIN_PASSWORD:-Moodle_Dev_2026!}
+      # MOODLE_EMAIL: left at the image default (dev only)
+      # No spaces: the image passes this to the installer unquoted.
+      MOODLE_SITENAME: ENSPY_Dev_Moodle
+      MOODLE_LANGUAGE: en
+      # No outbound mail from a dev box.
+      SMTP_HOST: ""
+      AUTO_UPDATE_MOODLE: "false"
+    volumes:
+      - moodle-data:/var/www/moodledata
+      - moodle-html:/var/www/html
+
+  # Catches every email Moodle sends (enrolment welcomes, password resets...).
+  # Read them at http://localhost:8025. Moodle's SMTP points here (dev-setup.php).
+  mailpit:
+    image: axllent/mailpit:v1.29
+    ports:
+      - "8025:8025"
+
+  # Realtime delivery for chat (ADR-005). Dev mode: API key "devkey", secret "secret".
+  livekit:
+    image: livekit/livekit-server:v1.14.0
+    command: --dev --bind 0.0.0.0 --node-ip 127.0.0.1
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "7882:7882/udp"
+
+  central-db:
+    image: postgres:16-alpine
+    ports:
+      # 5433 is commonly taken by a local Postgres install; use 5434.
+      - "5434:5432"
+    environment:
+      POSTGRES_DB: moodle_client_central
+      POSTGRES_USER: mc
+      POSTGRES_PASSWORD: ${CENTRAL_DB_PASSWORD:-mc_central_dev}
+    volumes:
+      - central-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mc -d moodle_client_central"]
+      interval: 5s
+      retries: 20
+
+volumes:
+  moodle-db-data:
+  moodle-data:
+  moodle-html:
+  central-db-data:

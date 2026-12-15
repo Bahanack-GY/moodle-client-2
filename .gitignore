@@ -1,0 +1,36 @@
+# deps
+node_modules/
+.pnpm-store/
+
+# builds
+dist/
+build/
+out/
+*.tsbuildinfo
+
+# env & secrets (never commit real Moodle tokens / DB creds)
+.env
+.env.local
+*.local
+
+# local databases (per-user SQLite lives at runtime, never in git)
+data/
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# prisma generated clients
+packages/db/generated/
+
+# electron packaging output (build/ holds the installer icon: keep it)
+apps/desktop/release/
+!apps/desktop/build/
+
+# logs / os
+*.log
+.DS_Store
+Thumbs.db
+
+# Docs are published as PDF; the Markdown sources stay local
+docs/**/*.md

@@ -1,0 +1,21 @@
+{
+  "name": "@mc/types",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Framework-free contracts shared by every tier.",
+  "exports": {
+    ".": {
+      "@mc/source": "./src/index.ts",
+      "types": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "test": "node --experimental-transform-types --no-warnings --test src/authoring.test.ts"
+  },
+  "files": [
+    "dist"
+  ]
+}

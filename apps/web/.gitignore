@@ -1,0 +1,4 @@
+# Playwright output (the curated screenshots in ./screenshots are kept)
+test-results/
+playwright-report/
+blob-report/

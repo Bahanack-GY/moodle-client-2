@@ -1,0 +1,72 @@
+import type fr from '../fr/shell.ts';
+import type { Messages } from '../types.ts';
+
+const en: Messages<typeof fr> = {
+  mainNav: 'Main navigation',
+  openMenu: 'Open menu',
+  closeMenu: 'Close menu',
+  expandSidebar: 'Expand sidebar',
+  collapseSidebar: 'Collapse sidebar',
+  nav: {
+    dashboard: 'Dashboard',
+    courses: 'My courses',
+    assignments: 'Assignments',
+    toGrade: 'To grade',
+    grades: 'Grades',
+    calendar: 'Calendar',
+    media: 'Media library',
+    messages: 'Messages',
+    settings: 'Settings',
+    quizzes: 'Quizzes',
+    admin: 'Administration',
+    requests: 'Requests',
+  },
+  badge: {
+    assignments_one: '{{label}}, {{count}} due',
+    assignments_other: '{{label}}, {{count}} due',
+    toGrade_one: '{{label}}, {{count}} to grade',
+    toGrade_other: '{{label}}, {{count}} to grade',
+    messages_one: '{{label}}, {{count}} unread',
+    messages_other: '{{label}}, {{count}} unread',
+  },
+  badgeSuffix: {
+    assignments_one: 'due',
+    assignments_other: 'due',
+    toGrade_one: 'to grade',
+    toGrade_other: 'to grade',
+    messages_one: 'unread',
+    messages_other: 'unread',
+  },
+  search: {
+    placeholder: 'Search a course…',
+    placeholderAdmin: 'Search accounts…',
+    label: 'Global search',
+    shortcut: 'Ctrl+K',
+    open: 'Open search',
+    noResults: 'No results for “{{q}}”.',
+    hint: 'Type a course name or code.',
+  },
+  notifications: {
+    label: 'Notifications',
+    labelUnread_one: 'Notifications, {{count}} unread',
+    labelUnread_other: 'Notifications, {{count}} unread',
+    title: 'Notifications',
+    empty: 'No notifications.',
+    dueSoon: '{{title}} is due {{when}}.',
+  },
+  account: {
+    menu: 'Account menu for {{name}}',
+    profile: 'My profile',
+    settings: 'Settings',
+    switchProfile: 'Switch profile',
+    logout: 'Sign out',
+    logoutConfirmTitle: 'Sign out?',
+    logoutPending_one: '{{count}} item isn’t synced yet. It stays on this device and will be sent the next time you sign in.',
+    logoutPending_other: '{{count}} items aren’t synced yet. They stay on this device and will be sent the next time you sign in.',
+  },
+  greeting: {
+    morning: 'Hello, {{name}}',
+    evening: 'Good evening, {{name}}',
+  },
+};
+export default en;

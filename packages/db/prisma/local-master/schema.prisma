@@ -1,0 +1,46 @@
+// LOCAL • MASTER registry (SQLite, one file: <userData>/data/master.db)
+// The directory of local profiles on this machine plus what offline login
+// needs. Holds NO Moodle business data — each profile's data lives in its own
+// SQLite file (local-user schema), because devices are shared (cahier 4.2).
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../generated/local-master"
+}
+
+datasource db {
+  provider = "sqlite"
+  // Prisma 7: no url here. The desktop opens <dataDir>/master.db itself and
+  // applies these migrations at runtime (apps/desktop/src/db/migrator.ts).
+}
+
+enum UserRole {
+  STUDENT
+  TEACHER
+  ADMIN
+  SUPERADMIN
+}
+
+model Profile {
+  /// Same id as the user on the central server.
+  id             String    @id
+  username       String    @unique
+  name           String
+  role           UserRole  @default(STUDENT)
+  moodleUserId   Int
+  /// scrypt hash of the password, for OFFLINE login on this machine only.
+  passwordHash   String
+  /// Brute-force protection on shared machines.
+  failedAttempts Int       @default(0)
+  lockedUntil    DateTime?
+  /// File name of this profile's SQLite DB, relative to <dataDir>/profiles/.
+  dbFile         String    @unique
+  createdAt      DateTime  @default(now())
+  lastLoginAt    DateTime?
+}
+
+/// Per-install settings, e.g. the secret that signs local session tokens.
+model Setting {
+  key   String @id
+  value String
+}

@@ -1,0 +1,97 @@
+# syntax=docker/dockerfile:1
+#
+# Central NestJS server (apps/server) for production.
+#
+#   Build context = the repository root:
+#     docker build -f deploy/Dockerfile.central -t moodle-client-central .
+#   (docker-compose.prod.yml does this for you.)
+#
+# Stages
+#   build    pnpm workspace install (server + its workspace deps only), Prisma
+#            client generation, `tsc -b`, then `pnpm deploy --prod` of the
+#            server into /out/server (with the Prisma CLI for migrations)
+#   runtime  slim Node image, non-root, runs the central migrations then the server.
+#
+# Secrets never enter the image: Dockerfile.central.dockerignore excludes every
+# .env file, and all configuration comes from the environment at run time.
+
+ARG NODE_IMAGE=node:24.24.0-bookworm-slim
+
+# ------------------------------------------------------------------ build
+FROM ${NODE_IMAGE} AS build
+# Prisma's schema engine (migrations) links against OpenSSL.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends openssl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+ARG PNPM_VERSION=12.4.1
+RUN npm install -g pnpm@${PNPM_VERSION} && pnpm --version
+ENV CI=true
+WORKDIR /repo
+
+# 1. Manifests only: the dependency layer is rebuilt only when they change.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json tsconfig.base.json ./
+COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
+COPY apps/desktop/package.json apps/desktop/
+COPY packages/core/package.json packages/core/
+COPY packages/db/package.json packages/db/
+COPY packages/moodle/package.json packages/moodle/
+COPY packages/sync/package.json packages/sync/
+COPY packages/types/package.json packages/types/
+# The root project brings TypeScript 7 (native tsc). Electron & co. (desktop)
+# and the web toolchain are not installed. --ignore-scripts: no native build
+# (better-sqlite3 comes in as an optional peer of Prisma but the server never
+# loads it); the only script the server needs, Prisma's schema-engine download,
+# runs explicitly below.
+RUN --mount=type=cache,id=mc-pnpm-store,target=/pnpm-store \
+    pnpm install --frozen-lockfile --ignore-scripts --store-dir /pnpm-store \
+      --filter moodle-client-2 --filter "@mc/server..." --filter @mc/db
+
+# 2. Sources, Prisma client, compile.
+COPY packages/types packages/types
+COPY packages/sync packages/sync
+COPY packages/moodle packages/moodle
+COPY packages/core packages/core
+COPY packages/db packages/db
+COPY apps/server apps/server
+RUN pnpm --filter @mc/db generate:central \
+ && pnpm exec tsc -b apps/server
+
+# 3. Self-contained output: flat node_modules, workspace packages as real folders.
+#    The Prisma CLI is already there (optional peer of @prisma/client); the
+#    central migrations are added to @mc/db so that its migrate:central:deploy
+#    script runs from the image. Tooling the server never loads is pruned.
+#    `prisma --version` fails the build now, not on the server, if the CLI or
+#    its schema engine is missing.
+RUN --mount=type=cache,id=mc-pnpm-store,target=/pnpm-store \
+    pnpm --filter @mc/server deploy --prod --ignore-scripts --config.node-linker=hoisted --store-dir /pnpm-store /out/server \
+ && cd /out/server \
+ && rm -rf src dist tsconfig.json pnpm-lock.yaml pnpm-workspace.yaml \
+ && cp -r /repo/apps/server/dist dist \
+ && find dist \( -name '*.map' -o -name '*.d.ts' -o -name '*.tsbuildinfo' -o -name '*.test.js' \) -delete \
+ && cp -r /repo/packages/db/prisma/central node_modules/@mc/db/prisma/central \
+ && cp /repo/packages/db/prisma.central.config.ts node_modules/@mc/db/ \
+ && rm -rf node_modules/@mc/db/prisma/local-master node_modules/@mc/db/prisma/local-user \
+           node_modules/better-sqlite3 node_modules/@typescript node_modules/typescript node_modules/@types \
+ && node node_modules/@prisma/engines/scripts/postinstall.js \
+ && cd node_modules/@mc/db && ../../.bin/prisma --version
+
+# ------------------------------------------------------------------ runtime
+FROM ${NODE_IMAGE} AS runtime
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends openssl ca-certificates tini \
+ && rm -rf /var/lib/apt/lists/*
+ENV NODE_ENV=production \
+    CENTRAL_PORT=5000
+WORKDIR /app
+COPY --from=build --chown=node:node /out/server /app/server
+COPY --chmod=0755 deploy/central/entrypoint.sh /usr/local/bin/mc-central-entrypoint
+# Teacher KYC documents (ADR-013): a named volume is mounted here; created
+# now so the volume inherits node's ownership (no other user can read it).
+RUN mkdir -p /data/registration && chown node:node /data/registration && chmod 700 /data/registration
+# The official image's unprivileged "node" user (uid 1000).
+USER node
+EXPOSE 5000
+HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.CENTRAL_PORT||5000)+'/api/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/mc-central-entrypoint"]

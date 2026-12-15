@@ -1,0 +1,28 @@
+# Build context = repository root. Keep it small and NEVER send secrets
+# (Vite reads .env files from the repository root: none must reach the build).
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/*.log
+**/.env
+**/.env.*
+apps/web/test-results
+apps/web/screenshots
+apps/web/e2e-real/.auth
+apps/desktop
+!apps/desktop/package.json
+apps/server
+!apps/server/package.json
+packages/core
+!packages/core/package.json
+packages/db
+!packages/db/package.json
+packages/moodle
+!packages/moodle/package.json
+packages/sync
+!packages/sync/package.json
+docs
+infra
+scripts
+.github
+deploy

@@ -1,0 +1,59 @@
+/* Call window (ADR-010). LiveKit's component styles, mapped onto our theme
+   tokens so light/dark and the palette follow the app. Solid colours only. */
+@import "@livekit/components-styles";
+
+.mc-call {
+  --lk-bg: var(--card);
+  --lk-bg2: var(--muted);
+  --lk-bg3: var(--input);
+  --lk-bg4: var(--border);
+  --lk-bg5: var(--border-strong);
+  --lk-fg: var(--foreground);
+  --lk-fg2: var(--foreground);
+  --lk-fg3: var(--muted-foreground);
+  --lk-fg4: var(--muted-foreground);
+  --lk-fg5: var(--muted-foreground);
+  --lk-border-color: var(--border);
+  --lk-accent-fg: var(--primary-foreground);
+  --lk-accent-bg: var(--primary);
+  --lk-accent2: var(--primary-hover);
+  --lk-accent3: var(--primary-hover);
+  --lk-accent4: var(--primary-hover);
+  --lk-danger-fg: var(--destructive-foreground);
+  --lk-danger: var(--destructive);
+  --lk-danger2: var(--destructive);
+  --lk-danger3: var(--destructive);
+  --lk-danger4: var(--destructive);
+  --lk-success-fg: var(--success-foreground);
+  --lk-success: var(--success);
+  --lk-success2: var(--success);
+  --lk-success3: var(--success);
+  --lk-success4: var(--success);
+  --lk-control-fg: var(--foreground);
+  --lk-control-bg: var(--muted);
+  --lk-control-hover-bg: var(--input);
+  --lk-control-active-bg: var(--primary-subtle);
+  --lk-control-active-hover-bg: var(--primary-subtle);
+  --lk-connection-excellent: var(--success);
+  --lk-connection-good: var(--warning);
+  --lk-connection-poor: var(--destructive);
+  --lk-font-family: inherit;
+  --lk-font-size: inherit;
+  --lk-border-radius: 14px;
+  --lk-box-shadow: var(--elev-float);
+}
+
+/* Videos fill their tile; a shared screen is shown whole (never cropped). */
+.mc-call video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: var(--muted);
+}
+.mc-call video.mc-contain {
+  object-fit: contain;
+}
+/* My own camera, mirrored like a looking glass. */
+.mc-call video.mc-mirror {
+  transform: scaleX(-1);
+}

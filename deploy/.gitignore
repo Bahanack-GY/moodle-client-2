@@ -1,0 +1,3 @@
+# Server secrets and backups: never commit them.
+.env
+backups/

@@ -1,0 +1,24 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+autoInstallPeers: true
+strictPeerDependencies: false
+
+# pnpm (>=10) blocks dependency install scripts unless approved here.
+#  - electron: downloads the Electron binary on install
+#  - prisma / @prisma/engines: fetch the schema/query engines
+#  - better-sqlite3: selects/compiles its native binary
+allowBuilds:
+  electron: true
+  prisma: true
+  "@prisma/engines": true
+  better-sqlite3: true
+  electron-winstaller: true
+
+overrides:
+  # @prisma/adapter-better-sqlite3 7.10 pins ^12, whose V8-based native code
+  # does not compile against Electron 45. v13 moved to N-API: one prebuilt
+  # binary works on both Node (tests) and Electron (app), no rebuild step.
+  # 13.0 has no JS API breaks. (13.1.0 was a broken release; use >=13.2.)
+  better-sqlite3: ^13.2.0

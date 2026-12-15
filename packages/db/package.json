@@ -1,0 +1,42 @@
+{
+  "name": "@mc/db",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Prisma schemas. Local tier = SQLite (a master registry + one DB per user). Central tier = Postgres (multi-tenant). Generated clients land in ./generated and are git-ignored; run `pnpm db:generate` after install.",
+  "exports": {
+    "./package.json": "./package.json",
+    "./central": {
+      "types": "./generated/central/index.d.ts",
+      "default": "./generated/central/index.js"
+    },
+    "./local-master": {
+      "types": "./generated/local-master/index.d.ts",
+      "default": "./generated/local-master/index.js"
+    },
+    "./local-user": {
+      "types": "./generated/local-user/index.d.ts",
+      "default": "./generated/local-user/index.js"
+    }
+  },
+  "scripts": {
+    "validate": "prisma validate --config prisma.local-master.config.ts && prisma validate --config prisma.local-user.config.ts && prisma validate --config prisma.central.config.ts",
+    "generate:local": "prisma generate --config prisma.local-master.config.ts && prisma generate --config prisma.local-user.config.ts",
+    "generate:central": "prisma generate --config prisma.central.config.ts",
+    "generate": "pnpm generate:local && pnpm generate:central",
+    "migrate:central": "prisma migrate dev --config prisma.central.config.ts",
+    "migrate:central:deploy": "prisma migrate deploy --config prisma.central.config.ts"
+  },
+  "dependencies": {
+    "@prisma/client": "^7.10.1",
+    "@prisma/client-runtime-utils": "7.10.1"
+  },
+  "devDependencies": {
+    "prisma": "^7.10.1"
+  },
+  "files": [
+    "generated",
+    "prisma/local-master/migrations",
+    "prisma/local-user/migrations"
+  ]
+}

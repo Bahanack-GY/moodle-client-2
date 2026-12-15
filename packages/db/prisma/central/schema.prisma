@@ -1,0 +1,593 @@
+// CENTRAL • multi-tenant (Postgres). The hub every desktop client syncs to and
+// the backend of the web app. The ONLY tier that calls Moodle.
+//
+// Each user's Moodle data is stored per user (userId on every row): Moodle
+// shows each user their own view (hidden sections, own grades, own
+// submissions), and that per-user view is what the clients sync.
+//
+// Identity: central login is delegated to Moodle (credentials are checked
+// against Moodle's token endpoint). No password hash is stored here. Offline
+// login is a desktop concern (local-user schema).
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../generated/central"
+}
+
+datasource db {
+  provider = "postgresql"
+  // Prisma 7: no url here. Migrations read DATABASE_URL via
+  // prisma.central.config.ts; the server passes a pg driver adapter at runtime.
+}
+
+enum SyncStatus {
+  SYNCED
+  PENDING_PUSH
+  CONFLICT
+}
+
+enum UserRole {
+  STUDENT
+  TEACHER
+  ADMIN
+  SUPERADMIN
+}
+
+enum SubmissionState {
+  DRAFT
+  SUBMITTED
+  GRADED
+}
+
+// ---------------------------------------------------------------------------
+// Identity, administration, audit
+// ---------------------------------------------------------------------------
+
+model User {
+  id                 String    @id @default(uuid())
+  moodleUserId       Int       @unique
+  username           String    @unique
+  email              String? // not unique: Moodle can allow shared emails
+  name               String
+  /// Role detected from Moodle at each login.
+  role               UserRole  @default(STUDENT)
+  /// Role set by a Superadmin (M2). When set, it wins over the detected role.
+  roleOverride       UserRole?
+  /// Moodle token, AES-256-GCM encrypted (M6). Central calls Moodle on the user's behalf.
+  moodleTokenEnc     String?
+  /// Set when Moodle rejects the token; the client must ask the user to reconnect (S11).
+  moodleTokenExpired Boolean   @default(false)
+  createdAt          DateTime  @default(now())
+  lastLoginAt        DateTime?
+  /// Last successful Moodle mirror of this user's data (null: never mirrored yet).
+  lastMirroredAt     DateTime?
+
+  courses      Course[]
+  sections     Section[]
+  modules      Module[]
+  assignments  Assignment[]
+  submissions  AssignmentSubmission[]
+  grades       Grade[]
+  events       CalendarEvent[]
+  participants CourseParticipant[]
+  files        MoodleFile[]
+  chatsSent    ChatMessage[]          @relation("ChatSender")
+  syncLogs     SyncLog[]
+  auditEntries AuditLog[]
+  devices      DeviceSession[]
+  uploads      SubmissionUpload[]
+  quizzes      Quiz[]
+  quizAttempts QuizAttempt[]
+  enrolmentRequests EnrolmentRequest[]
+}
+
+/// A desktop install linked to a user. The device token lets the desktop
+/// sync in the background without storing the password; only its SHA-256
+/// hash is kept here, and it can be revoked.
+model DeviceSession {
+  id         String    @id @default(uuid())
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  name       String
+  tokenHash  String    @unique
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  @@index([userId])
+}
+
+/// Superadmin-managed server settings (M2). Single row.
+model ServerConfig {
+  id                  String   @id @default("singleton")
+  /// How often desktop clients sync while online.
+  autoSyncIntervalSec Int      @default(300)
+  /// Optional banner shown to every user (maintenance, announcements).
+  announcement        String?
+  /// "Token du serveur" (M6): a Moodle web-service token for the restricted
+  /// moodle_client_admin service, created by a Moodle administrator and set
+  /// by the Superadmin. AES-256-GCM encrypted. Powers the admin console.
+  moodleAdminTokenEnc   String?
+  moodleAdminTokenSetAt DateTime?
+  /// Moodle account the token belongs to (verified to be a site admin).
+  moodleAdminUsername   String?
+  /// ADR-013: students may create their own account from the login page.
+  studentSignupOpen       Boolean @default(true)
+  /// ADR-013: teachers may apply for an account (reviewed by a Superadmin).
+  teacherApplicationsOpen Boolean @default(true)
+  updatedAt           DateTime @updatedAt
+  updatedBy           String?
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  actor     User?    @relation(fields: [actorId], references: [id])
+  actorId   String?
+  action    String
+  target    String?
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model SyncLog {
+  id           String    @id @default(uuid())
+  user         User      @relation(fields: [userId], references: [id])
+  userId       String
+  startedAt    DateTime  @default(now())
+  finishedAt   DateTime?
+  status       String // RUNNING | SUCCESS | ERROR
+  pushed       Int       @default(0)
+  pulled       Int       @default(0)
+  conflicts    Int       @default(0)
+  errorMessage String?
+
+  @@index([userId, startedAt])
+}
+
+// ---------------------------------------------------------------------------
+// Course content (Moodle-owned)
+// ---------------------------------------------------------------------------
+
+model Course {
+  id                 String     @id @default(uuid())
+  user               User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId             String
+  title              String
+  shortName          String?
+  summary            String?
+  categoryId         Int?
+  categoryName       String?
+  startDate          DateTime?
+  endDate            DateTime?
+  visible            Boolean    @default(true)
+  imageUrl           String?
+  format             String?
+  serverId           Int?
+  syncStatus         SyncStatus @default(SYNCED)
+  serverTimemodified Int?
+  localUpdatedAt     DateTime   @default(now()) @updatedAt
+  lastSyncedAt       DateTime?
+
+  sections     Section[]
+  modules      Module[]
+  assignments  Assignment[]
+  grades       Grade[]
+  events       CalendarEvent[]
+  participants CourseParticipant[]
+  quizzes      Quiz[]
+
+  @@unique([userId, serverId])
+}
+
+model Section {
+  id                 String     @id @default(uuid())
+  user               User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId             String
+  course             Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId           String
+  name               String
+  sectionIndex       Int
+  summary            String?
+  visible            Boolean    @default(true)
+  serverId           Int?
+  syncStatus         SyncStatus @default(SYNCED)
+  serverTimemodified Int?
+  localUpdatedAt     DateTime   @default(now()) @updatedAt
+  lastSyncedAt       DateTime?
+
+  modules Module[]
+
+  @@unique([userId, serverId])
+}
+
+model Module {
+  id                 String     @id @default(uuid())
+  user               User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId             String
+  course             Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId           String
+  section            Section?   @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  sectionId          String?
+  name               String
+  /// Moodle modname: assign | resource | url | folder | quiz | forum | ...
+  modType            String
+  instance           Int?
+  sortOrder          Int        @default(0)
+  visible            Boolean    @default(true)
+  description        String?
+  /// for modType=url
+  externalUrl        String?
+  serverId           Int?
+  syncStatus         SyncStatus @default(SYNCED)
+  serverTimemodified Int?
+  localUpdatedAt     DateTime   @default(now()) @updatedAt
+  lastSyncedAt       DateTime?
+
+  files MoodleFile[]
+
+  @@unique([userId, serverId])
+}
+
+/// File metadata for resources/folders/assignment attachments. Central keeps
+/// metadata only; clients download content on demand (cloud icon) via central.
+model MoodleFile {
+  id           String   @id @default(uuid())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  module       Module?  @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  moduleId     String?
+  filename     String
+  filepath     String   @default("/")
+  moodleUrl    String // pluginfile.php URL (requires the user's token)
+  mimeType     String?
+  fileSize     Int?
+  timemodified Int?
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  @@index([userId, moduleId])
+}
+
+model CourseParticipant {
+  id              String @id @default(uuid())
+  user            User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId          String
+  course          Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId        String
+  moodleUserId    Int
+  fullname        String
+  email           String?
+  profileImageUrl String?
+  roles           String[]
+  updatedAt       DateTime @default(now()) @updatedAt
+
+  @@unique([courseId, moodleUserId])
+}
+
+// ---------------------------------------------------------------------------
+// Assessment
+// ---------------------------------------------------------------------------
+
+model Assignment {
+  id                       String     @id @default(uuid())
+  user                     User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId                   String
+  course                   Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId                 String
+  name                     String
+  intro                    String?
+  allowSubmissionsFromDate DateTime?
+  dueDate                  DateTime?
+  cutoffDate               DateTime?
+  requiresText             Boolean    @default(false)
+  requiresFile             Boolean    @default(false)
+  maxFiles                 Int        @default(1)
+  maxGrade                 Float      @default(100)
+  serverId                 Int?
+  syncStatus               SyncStatus @default(SYNCED)
+  serverTimemodified       Int?
+  localUpdatedAt           DateTime   @default(now()) @updatedAt
+  lastSyncedAt             DateTime?
+
+  submissions AssignmentSubmission[]
+
+  @@unique([userId, serverId])
+}
+
+model AssignmentSubmission {
+  id                 String          @id @default(uuid())
+  user               User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId             String
+  assignment         Assignment      @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  assignmentId       String
+  /// author of the submission (a teacher's rows hold their students' submissions)
+  moodleUserId       Int
+  attemptNumber      Int             @default(1)
+  submissionText     String?
+  state              SubmissionState @default(DRAFT)
+  grade              Float?
+  gradedAt           DateTime?
+  feedback           String?
+  serverId           Int?
+  syncStatus         SyncStatus      @default(PENDING_PUSH)
+  serverTimemodified Int?
+  localUpdatedAt     DateTime        @default(now()) @updatedAt
+  lastSyncedAt       DateTime?
+  /// Files Moodle holds for this submission (JSON: [{filename, filesize, mimetype}]).
+  submittedFiles     String?
+
+  @@unique([userId, serverId])
+}
+
+/// Bytes of a submission file uploaded by a client before it pushes the
+/// submission that references it. Keyed by the client's file id (idempotent).
+/// Removed once the submission that used it reached Moodle.
+model SubmissionUpload {
+  id        String   @id
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  /// Web uploads are staged per assignment until the submission is saved.
+  assignmentId String?
+  filename     String
+  mimeType     String?
+  fileSize     Int
+  data         Bytes
+  createdAt    DateTime @default(now())
+
+  @@index([userId, assignmentId])
+}
+
+model Grade {
+  id           String     @id @default(uuid())
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  course       Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId     String
+  itemName     String
+  itemType     String // assign | quiz | course | ...
+  itemInstance Int?
+  grade        Float?
+  maxGrade     Float?
+  percentage   Float?
+  feedback     String?
+  serverId     Int? // Moodle grade item id
+  syncStatus   SyncStatus @default(SYNCED)
+  lastSyncedAt DateTime?
+  updatedAt    DateTime   @default(now()) @updatedAt
+
+  @@unique([userId, serverId])
+}
+
+/// Quizzes (ADR-006). Only allowOffline ones can be taken offline.
+model Quiz {
+  id             String     @id @default(uuid())
+  user           User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId         String
+  course         Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId       String
+  name           String
+  intro          String?
+  allowOffline   Boolean    @default(false)
+  timeLimit      Int        @default(0)
+  maxGrade       Float      @default(0)
+  sumGrades      Float      @default(0)
+  timeClose      DateTime?
+  serverId       Int?
+  syncStatus     SyncStatus @default(SYNCED)
+  localUpdatedAt DateTime   @default(now()) @updatedAt
+  lastSyncedAt   DateTime?
+
+  attempts QuizAttempt[]
+
+  @@unique([userId, serverId])
+}
+
+/// An attempt prepared through the app: question pages downloaded, answers kept until pushed.
+model QuizAttempt {
+  id              String     @id @default(uuid())
+  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId          String
+  quiz            Quiz       @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  quizId          String
+  /// Moodle attempt id
+  serverId        Int?
+  /// Moodle question-usage id (input names are q<uniqueId>:<slot>_...)
+  uniqueId        Int
+  state           String
+  /// JSON QuizQuestionPageDto[] + per-slot sequencecheck
+  pages           String
+  /// JSON QuizAnswerDto[]
+  answers         String     @default("[]")
+  finishRequested Boolean    @default(false)
+  sumGrades       Float?
+  syncStatus      SyncStatus @default(SYNCED)
+  localUpdatedAt  DateTime   @default(now()) @updatedAt
+  lastSyncedAt    DateTime?
+
+  @@unique([userId, serverId])
+}
+
+// ---------------------------------------------------------------------------
+// Calendar & chat
+// ---------------------------------------------------------------------------
+
+model CalendarEvent {
+  id                 String     @id @default(uuid())
+  user               User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId             String
+  name               String
+  description        String?
+  eventType          String // user | course | site | group
+  /// For module events (e.g. an assignment due date): Moodle modname + instance.
+  modName      String?
+  modInstance  Int?
+  timeStart          DateTime
+  timeDuration       Int        @default(0)
+  course             Course?    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId           String?
+  isDeleted          Boolean    @default(false)
+  serverId           Int?
+  syncStatus         SyncStatus @default(SYNCED)
+  serverTimemodified Int?
+  localUpdatedAt     DateTime   @default(now()) @updatedAt
+  lastSyncedAt       DateTime?
+
+  @@unique([userId, serverId])
+}
+
+/// M4 chat. Central relays messages between users; offline queueing happens
+/// client-side (local-user.ChatMessage) and syncs here (S9).
+model ChatMessage {
+  id                    String    @id @default(uuid())
+  sender                User      @relation("ChatSender", fields: [senderUserId], references: [id], onDelete: Cascade)
+  senderUserId          String
+  recipientMoodleUserId Int
+  conversationKey       String
+  body                  String
+  sentAt                DateTime  @default(now())
+  deliveredAt           DateTime?
+  /// When the recipient opened the conversation (set without touching updatedAt: reading is not a sync change).
+  readAt                DateTime?
+  updatedAt             DateTime  @default(now()) @updatedAt
+  /// 'text' | 'call' (call log line, ADR-010) | 'file' (file shared in the conversation).
+  kind                  String    @default("text")
+  /// kind='call': { callId, media, outcome, durationSec, callerMoodleUserId }; kind='file': { id, filename, mimeType, size }.
+  meta                  Json?
+
+  // The id is generated by the client that wrote the message, so re-pushing
+  // after a network cut is an idempotent upsert (S7, S9).
+  @@index([conversationKey, sentAt])
+  @@index([recipientMoodleUserId, updatedAt])
+}
+
+/// A file shared in a conversation (chat attachment, also sent from a call; ADR-010).
+/// The bytes live here; the conversation gets a ChatMessage of kind 'file'.
+model ChatFile {
+  id              String   @id @default(uuid())
+  uploaderUserId  String
+  conversationKey String
+  filename        String
+  mimeType        String?
+  fileSize        Int
+  data            Bytes
+  createdAt       DateTime @default(now())
+
+  @@index([conversationKey])
+}
+
+// ---------------------------------------------------------------------------
+// Self-registration (ADR-013)
+// ---------------------------------------------------------------------------
+
+enum EnrolmentRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// A student asks to join a Moodle course; a teacher of that course (or an
+/// admin) accepts (manual enrolment as student) or refuses.
+model EnrolmentRequest {
+  id              String                 @id @default(uuid())
+  user            User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId          String
+  moodleCourseId  Int
+  /// Snapshot of the course names when the request was made.
+  courseName      String
+  courseShortName String?
+  message         String?
+  status          EnrolmentRequestStatus @default(PENDING)
+  /// "<userId>:<moodleCourseId>" while PENDING, null afterwards: at most one
+  /// pending request per student and course (Postgres allows many NULLs).
+  pendingKey      String?                @unique
+  decidedById     String?
+  decidedByName   String?
+  decidedAt       DateTime?
+  reason          String?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  @@index([moodleCourseId, status])
+  @@index([userId, createdAt])
+}
+
+/// When a course accepts enrolment requests (ADR-014). No row = always open.
+/// Set by a teacher of the course (Moodle's truth) or an ADMIN / SUPERADMIN.
+/// Closing it does not touch requests already sent: they stay reviewable.
+model CourseEnrolmentWindow {
+  id             String    @id @default(uuid())
+  moodleCourseId Int       @unique
+  /// The "accept requests" switch.
+  open           Boolean   @default(true)
+  opensAt        DateTime?
+  closesAt       DateTime?
+  updatedById    String?
+  updatedByName  String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
+
+enum TeacherApplicationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// A teacher's account application with identity documents (KYC), decided by
+/// a Superadmin. No Moodle account exists until it is approved. After the
+/// decision the encrypted password and the documents are deleted; the record
+/// of the decision stays.
+model TeacherApplication {
+  id                 String                       @id @default(uuid())
+  status             TeacherApplicationStatus     @default(PENDING)
+  firstname          String
+  lastname           String
+  email              String
+  phone              String
+  username           String
+  institution        String
+  subjects           String
+  message            String?
+  /// AES-256-GCM (context "teacher-application:<id>"): the Moodle account is
+  /// created with it on approval. Wiped after any decision.
+  passwordEnc        String?
+  /// scrypt hash: lets the login page tell a pending or refused applicant
+  /// apart from a wrong password. Wiped on approval.
+  passwordHash       String?
+  /// username / e-mail while PENDING, null afterwards (unique among pending applications).
+  pendingUsername    String?                      @unique
+  pendingEmail       String?                      @unique
+  decidedById        String?
+  decidedByUsername  String?
+  decidedAt          DateTime?
+  reason             String?
+  moodleUserId       Int?
+  documentsDeletedAt DateTime?
+  createdAt          DateTime                     @default(now())
+  updatedAt          DateTime                     @updatedAt
+
+  documents TeacherApplicationDocument[]
+
+  @@index([status, createdAt])
+  @@index([username])
+}
+
+/// A KYC file of an application. The bytes live on the central server's disk
+/// (REGISTRATION_FILES_DIR, never served publicly), under `storedName`.
+model TeacherApplicationDocument {
+  id            String             @id @default(uuid())
+  application   TeacherApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  applicationId String
+  /// identity | credential | other
+  kind          String
+  filename      String
+  /// Detected from the file's first bytes (not the browser's claim).
+  mimeType      String
+  size          Int
+  storedName    String
+  createdAt     DateTime           @default(now())
+
+  @@index([applicationId])
+}

@@ -1,0 +1,356 @@
+// LOCAL • PER-PROFILE data (SQLite, one file per profile: <dataDir>/profiles/<id>.db)
+// Everything one user sees offline. Ids are UUIDs shared with the central
+// server (a record keeps its id whichever tier created it), so pushes are
+// idempotent and no id mapping is needed. `serverId` is the MOODLE id.
+//
+// Sync bookkeeping on syncable rows:
+//   syncStatus  SYNCED | PENDING_PUSH | CONFLICT  (PENDING_PUSH = in the outbox)
+//   version     central's version of the row when we last synced (null = never synced)
+//   lastSyncedAt
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../generated/local-user"
+}
+
+datasource db {
+  provider = "sqlite"
+  // Prisma 7: no url here. Each profile's file is opened at runtime through
+  // the better-sqlite3 driver adapter and migrated by the desktop app.
+}
+
+enum SyncStatus {
+  SYNCED
+  PENDING_PUSH
+  CONFLICT
+}
+
+enum UserRole {
+  STUDENT
+  TEACHER
+  ADMIN
+  SUPERADMIN
+}
+
+enum SubmissionState {
+  DRAFT
+  SUBMITTED
+  GRADED
+}
+
+// ---------------------------------------------------------------- identity & sync bookkeeping
+
+/// Exactly one row: the profile's own identity and its central credentials.
+model LocalUser {
+  /// Same id as on the central server.
+  id                 String   @id
+  username           String   @unique
+  name               String
+  role               UserRole @default(STUDENT)
+  moodleUserId       Int
+  /// Long-lived device token for the central server, encrypted with the OS
+  /// keystore (Electron safeStorage). Lets sync run without the password.
+  deviceTokenEnc     String?
+  moodleTokenExpired Boolean  @default(false)
+}
+
+model SyncState {
+  id           String    @id @default("singleton")
+  /// Central server time of the last successful pull, minus the safety delta.
+  cursor       DateTime?
+  lastSyncedAt DateTime?
+  lastError    String?
+}
+
+model SyncLog {
+  id           String    @id @default(uuid())
+  startedAt    DateTime  @default(now())
+  finishedAt   DateTime?
+  status       String // RUNNING | SUCCESS | ERROR
+  pushed       Int       @default(0)
+  pulled       Int       @default(0)
+  conflicts    Int       @default(0)
+  errorMessage String?
+}
+
+/// Pending local changes, written in the SAME transaction as the domain row.
+/// One row per record: later edits of the same record coalesce into it.
+model SyncOutbox {
+  id        String   @id @default(uuid())
+  entity    String // e.g. calendar_event, assignment_submission, chat_message
+  entityId  String
+  op        String // upsert | delete
+  createdAt DateTime @default(now())
+  attempts  Int      @default(0)
+  lastError String?
+
+  @@unique([entity, entityId])
+  @@index([createdAt])
+}
+
+/// Conflicts resolved during sync that the user must be told about (S12).
+model ConflictNote {
+  id        String    @id @default(uuid())
+  entity    String
+  entityId  String
+  label     String
+  message   String
+  createdAt DateTime  @default(now())
+  seenAt    DateTime?
+}
+
+// ---------------------------------------------------------------- course content (Moodle-owned, pull only)
+
+model Course {
+  id           String     @id
+  serverId     Int?       @unique
+  title        String
+  shortName    String?
+  summary      String?
+  categoryName String?
+  startDate    DateTime?
+  endDate      DateTime?
+  visible      Boolean    @default(true)
+  imageUrl     String?
+  format       String?
+  syncStatus   SyncStatus @default(SYNCED)
+  version      String?
+  lastSyncedAt DateTime?
+
+  sections     Section[]
+  modules      Module[]
+  assignments  Assignment[]
+  grades       Grade[]
+  events       CalendarEvent[]
+  participants CourseParticipant[]
+}
+
+model Section {
+  id           String     @id
+  serverId     Int?       @unique
+  course       Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId     String
+  name         String
+  sectionIndex Int
+  summary      String?
+  visible      Boolean    @default(true)
+  syncStatus   SyncStatus @default(SYNCED)
+  version      String?
+  lastSyncedAt DateTime?
+
+  modules Module[]
+}
+
+model Module {
+  id           String     @id
+  serverId     Int?       @unique
+  course       Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId     String
+  section      Section?   @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  sectionId    String?
+  name         String
+  modType      String
+  instance     Int?
+  sortOrder    Int        @default(0)
+  visible      Boolean    @default(true)
+  description  String?
+  externalUrl  String?
+  syncStatus   SyncStatus @default(SYNCED)
+  version      String?
+  lastSyncedAt DateTime?
+
+  files LocalFile[]
+}
+
+/// File metadata from central + where its content is on this device.
+model LocalFile {
+  id        String  @id
+  module    Module? @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  moduleId  String?
+  filename  String
+  filepath  String  @default("/")
+  mimeType  String?
+  fileSize  Int?
+  /// NULL => not downloaded yet (cloud icon). Relative to <dataDir>/files/<profileId>/.
+  localPath String?
+  version   String?
+}
+
+model CourseParticipant {
+  id              String @id
+  course          Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId        String
+  moodleUserId    Int
+  fullname        String
+  email           String?
+  profileImageUrl String?
+  /// JSON array of Moodle role shortnames
+  roles           String @default("[]")
+
+  @@unique([courseId, moodleUserId])
+}
+
+// ---------------------------------------------------------------- assessment
+
+model Assignment {
+  id                       String     @id
+  serverId                 Int?       @unique
+  course                   Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId                 String
+  name                     String
+  intro                    String?
+  allowSubmissionsFromDate DateTime?
+  dueDate                  DateTime?
+  cutoffDate               DateTime?
+  requiresText             Boolean    @default(false)
+  requiresFile             Boolean    @default(false)
+  maxFiles                 Int        @default(1)
+  maxGrade                 Float      @default(100)
+  syncStatus               SyncStatus @default(SYNCED)
+  version                  String?
+  lastSyncedAt             DateTime?
+
+  submissions AssignmentSubmission[]
+}
+
+/// CLIENT-owned when it is the user's own submission (offline work is never discarded).
+model AssignmentSubmission {
+  id             String          @id
+  serverId       Int?            @unique
+  assignment     Assignment      @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  assignmentId   String
+  moodleUserId   Int
+  attemptNumber  Int             @default(1)
+  submissionText String?
+  state          SubmissionState @default(DRAFT)
+  grade          Float?
+  gradedAt       DateTime?
+  feedback       String?
+  syncStatus     SyncStatus      @default(PENDING_PUSH)
+  version        String?
+  lastSyncedAt   DateTime?
+  updatedAt      DateTime        @default(now()) @updatedAt
+  /// Files Moodle holds for this submission (JSON: [{filename, filesize, mimetype}]), as last pulled.
+  submittedFiles String?
+
+  files SubmissionFile[]
+}
+
+/// A file attached to the user's own submission on this device (offline-capable).
+model SubmissionFile {
+  id           String               @id
+  submission   AssignmentSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  submissionId String
+  filename     String
+  mimeType     String?
+  fileSize     Int
+  /// Relative to <dataDir>/files/<profileId>/submissions/
+  localPath    String
+  /// Bytes already uploaded to central (step 1 of a push).
+  uploaded     Boolean              @default(false)
+  createdAt    DateTime             @default(now())
+}
+
+model Grade {
+  id           String     @id
+  serverId     Int?       @unique
+  course       Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId     String
+  itemName     String
+  itemType     String
+  itemInstance Int?
+  grade        Float?
+  maxGrade     Float?
+  percentage   Float?
+  feedback     String?
+  syncStatus   SyncStatus @default(SYNCED)
+  version      String?
+  lastSyncedAt DateTime?
+}
+
+// ---------------------------------------------------------------- quizzes (ADR-006)
+
+model Quiz {
+  id           String     @id
+  serverId     Int?       @unique
+  courseId     String
+  name         String
+  intro        String?
+  allowOffline Boolean    @default(false)
+  timeLimit    Int        @default(0)
+  maxGrade     Float      @default(0)
+  sumGrades    Float      @default(0)
+  timeClose    DateTime?
+  syncStatus   SyncStatus @default(SYNCED)
+  version      String?
+  lastSyncedAt DateTime?
+
+  attempts QuizAttempt[]
+}
+
+/// CLIENT-owned: answers given offline are never discarded silently.
+model QuizAttempt {
+  id              String     @id
+  serverId        Int?       @unique
+  quiz            Quiz       @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  quizId          String
+  uniqueId        Int
+  state           String
+  /// JSON pages (question HTML per slot + sequencecheck)
+  pages           String
+  /// JSON [{name, value}]
+  answers         String     @default("[]")
+  finishRequested Boolean    @default(false)
+  sumGrades       Float?
+  syncStatus      SyncStatus @default(SYNCED)
+  version         String?
+  lastSyncedAt    DateTime?
+  updatedAt       DateTime   @default(now()) @updatedAt
+}
+
+// ---------------------------------------------------------------- calendar & chat
+
+model CalendarEvent {
+  id           String     @id
+  serverId     Int?       @unique
+  name         String
+  description  String?
+  eventType    String // user | course | site | group
+  /// For module events (e.g. an assignment due date): Moodle modname + instance.
+  modName      String?
+  modInstance  Int?
+  timeStart    DateTime
+  timeDuration Int        @default(0)
+  course       Course?    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId     String?
+  /// Offline delete waiting to be pushed.
+  isDeleted    Boolean    @default(false)
+  syncStatus   SyncStatus @default(SYNCED)
+  version      String?
+  lastSyncedAt DateTime?
+  updatedAt    DateTime   @default(now()) @updatedAt
+}
+
+/// M4. Written offline as PENDING_PUSH ("en attente"), SYNCED after push ("envoyé") — S9.
+model ChatMessage {
+  id                    String     @id
+  conversationKey       String
+  senderMoodleUserId    Int
+  recipientMoodleUserId Int
+  body                  String
+  /// Display names from the central server, for people outside the user's courses (e.g. an administrator).
+  senderName            String?
+  recipientName         String?
+  /// Read on THIS device (local state, never synced).
+  readAt                DateTime?
+  sentAt                DateTime   @default(now())
+  syncStatus            SyncStatus @default(PENDING_PUSH)
+  version               String?
+  lastSyncedAt          DateTime?
+  /// 'text' | 'call' | 'file' (ADR-010). Call lines and files are created on central only.
+  kind                  String     @default("text")
+  /// JSON (string) for kind 'call' / 'file', as sent by central.
+  meta                  String?
+
+  @@index([conversationKey, sentAt])
+}

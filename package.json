@@ -1,0 +1,36 @@
+{
+  "name": "moodle-client-2",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Moodle Client 2 — offline-first Moodle client (ENSPY, Groupe 7). 3-tier: Electron desktop (local NestJS + SQLite) syncing to a central NestJS + Postgres server that talks to Moodle and serves the web app.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "packageManager": "pnpm@12.4.1",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "build": "tsc -b && pnpm --filter @mc/web build",
+    "typecheck": "tsc -b && pnpm --filter @mc/web typecheck",
+    "test": "pnpm -r --if-present test",
+    "clean": "tsc -b --clean",
+    "server:dev": "pnpm --filter @mc/server start:dev",
+    "web:dev": "pnpm --filter @mc/web dev",
+    "package:desktop": "node scripts/package-desktop.mjs",
+    "desktop:dev": "pnpm --filter @mc/desktop dev",
+    "db:generate": "pnpm --filter @mc/db generate",
+    "moodle:up": "docker compose up -d moodle moodle-db",
+    "moodle:setup": "pnpm moodle:plugin && docker compose cp infra/moodle/dev-setup.php moodle:/tmp/dev-setup.php && docker compose exec -T -u nobody moodle php /tmp/dev-setup.php",
+    "moodle:plugin": "docker compose exec -T -u root moodle rm -rf /tmp/local_mcauthoring && docker compose cp infra/moodle/local_mcauthoring moodle:/tmp/local_mcauthoring && docker compose exec -T -u root moodle sh -c \"rm -rf /var/www/html/public/local/mcauthoring && cp -r /tmp/local_mcauthoring /var/www/html/public/local/mcauthoring && chown -R nobody:nobody /var/www/html/public/local/mcauthoring\" && docker compose exec -T -u nobody moodle php /var/www/html/admin/cli/upgrade.php --non-interactive",
+    "stack:up": "docker compose up -d",
+    "stack:down": "docker compose down",
+    "e2e:ui": "pnpm --filter @mc/web test:e2e:real",
+    "e2e": "node scripts/e2e/phase1.mjs && node scripts/e2e/phase3-central.mjs && node scripts/e2e/phase3-desktop.mjs && node scripts/e2e/phase4.mjs && node scripts/e2e/grading.mjs && node scripts/e2e/files.mjs && node scripts/e2e/realtime.mjs && node scripts/e2e/calls.mjs && node scripts/e2e/quizzes.mjs && node scripts/e2e/authoring.mjs && node scripts/e2e/admin-courses.mjs && node scripts/e2e/registration.mjs && node scripts/e2e/enrolment-windows.mjs"
+  },
+  "devDependencies": {
+    "@livekit/rtc-node": "1.2.4",
+    "@types/node": "^26.6.12",
+    "electron-builder": "26.18.0",
+    "typescript": "^7.0.2"
+  }
+}

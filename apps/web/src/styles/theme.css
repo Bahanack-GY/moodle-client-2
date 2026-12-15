@@ -1,0 +1,195 @@
+/* Phase 2 theme — tokens from docs/design/phase2-ui-spec.md §3.2 (contrast
+   checked in §3.3, light and dark). NO GRADIENTS anywhere (tweak T3): every
+   fill is a single solid token colour. `pnpm lint:no-gradients` enforces it. */
+@import "tailwindcss";
+@import "@fontsource-variable/plus-jakarta-sans";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  /* surfaces */
+  --background: #F2F2F8;
+  --card: #FFFFFF;
+  --card-foreground: #1B1D2A;
+  --popover: #FFFFFF;
+  --popover-foreground: #1B1D2A;
+  --muted: #ECEEF6;
+  --input: #EEF2FC;
+  /* text */
+  --foreground: #1B1D2A;
+  --muted-foreground: #565A70;
+  /* lines */
+  --border: #DFE2EE;
+  --border-strong: #7D8199;
+  /* primary / action */
+  --primary: #5442D6;
+  --primary-hover: #4434B8;
+  --primary-foreground: #FFFFFF;
+  --primary-subtle: #EEEBFF;
+  --primary-subtle-foreground: #3F2FB0;
+  --ring: #5442D6;
+  /* semantic */
+  --success: #13784A;  --success-foreground: #FFFFFF;
+  --success-subtle: #E3F5EC;  --success-subtle-foreground: #0E5C38;
+  --warning: #A44D00;  --warning-foreground: #FFFFFF;
+  --warning-subtle: #FFF1DE;  --warning-subtle-foreground: #7A3A00;
+  --destructive: #C02A2A;  --destructive-foreground: #FFFFFF;
+  --destructive-subtle: #FDECEC;  --destructive-subtle-foreground: #9A1C1C;
+  --info: #1F64C8;  --info-foreground: #FFFFFF;
+  --info-subtle: #E5EFFE;  --info-subtle-foreground: #174C99;
+  --offline: #4B5066;  --offline-subtle: #ECEEF4;
+  /* course identity tints */
+  --tint-violet: #EEEBFF; --tint-violet-strong: #5442D6;
+  --tint-blue:   #E4EFFF; --tint-blue-strong:   #1F64C8;
+  --tint-green:  #E2F5EC; --tint-green-strong:  #13784A;
+  --tint-orange: #FFEDE2; --tint-orange-strong: #B8470F;
+  --tint-teal:   #DFF4F3; --tint-teal-strong:   #0F766E;
+  --tint-pink:   #FCE8F1; --tint-pink-strong:   #B4246A;
+  /* elevation (solid colours) */
+  --elev-raised: 0 30px 80px rgb(48 40 120 / 0.12);
+  --elev-float: 0 8px 24px rgb(48 40 120 / 0.14);
+  --elev-cta: 0 10px 24px rgb(84 66 214 / 0.30);
+}
+
+.dark {
+  --background: #11121A;
+  --card: #1A1C27;
+  --card-foreground: #ECEDF5;
+  --popover: #1A1C27;
+  --popover-foreground: #ECEDF5;
+  --muted: #232636;
+  --input: #202333;
+  --foreground: #ECEDF5;
+  --muted-foreground: #A4A8BE;
+  --border: #2E3246;
+  --border-strong: #6E7390;
+  --primary: #A69CFF;
+  --primary-hover: #BBB3FF;
+  --primary-foreground: #14112E;
+  --primary-subtle: #2A2550;
+  --primary-subtle-foreground: #CFC9FF;
+  --ring: #A69CFF;
+  --success: #4CC98A;  --success-foreground: #0A2618;
+  --success-subtle: #16301F;  --success-subtle-foreground: #8EE3B6;
+  --warning: #F5B045;  --warning-foreground: #2B1A00;
+  --warning-subtle: #33250E;  --warning-subtle-foreground: #F8CB82;
+  --destructive: #FF7B7B;  --destructive-foreground: #2E0808;
+  --destructive-subtle: #3A1A1D;  --destructive-subtle-foreground: #FFB3B3;
+  --info: #6FA8FF;  --info-foreground: #0A1A33;
+  --info-subtle: #17243D;  --info-subtle-foreground: #A9CBFF;
+  --offline: #B4B8CC;  --offline-subtle: #262938;
+  --tint-violet: #272347; --tint-violet-strong: #A69CFF;
+  --tint-blue:   #1A2742; --tint-blue-strong:   #6FA8FF;
+  --tint-green:  #16301F; --tint-green-strong:  #4CC98A;
+  --tint-orange: #36210F; --tint-orange-strong: #FF9466;
+  --tint-teal:   #123230; --tint-teal-strong:   #4FD1C5;
+  --tint-pink:   #3A1A2B; --tint-pink-strong:   #FF8CC0;
+  --elev-raised: 0 30px 80px rgb(0 0 0 / 0.45);
+  --elev-float: 0 8px 24px rgb(0 0 0 / 0.40);
+  --elev-cta: 0 0 #0000;
+}
+
+@theme inline {
+  --font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, sans-serif;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-subtle: var(--primary-subtle);
+  --color-primary-subtle-foreground: var(--primary-subtle-foreground);
+  --color-ring: var(--ring);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-subtle: var(--success-subtle);
+  --color-success-subtle-foreground: var(--success-subtle-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-subtle: var(--warning-subtle);
+  --color-warning-subtle-foreground: var(--warning-subtle-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-subtle: var(--destructive-subtle);
+  --color-destructive-subtle-foreground: var(--destructive-subtle-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-info-subtle: var(--info-subtle);
+  --color-info-subtle-foreground: var(--info-subtle-foreground);
+  --color-offline: var(--offline);
+  --color-offline-subtle: var(--offline-subtle);
+  --color-tint-violet: var(--tint-violet);  --color-tint-violet-strong: var(--tint-violet-strong);
+  --color-tint-blue: var(--tint-blue);      --color-tint-blue-strong: var(--tint-blue-strong);
+  --color-tint-green: var(--tint-green);    --color-tint-green-strong: var(--tint-green-strong);
+  --color-tint-orange: var(--tint-orange);  --color-tint-orange-strong: var(--tint-orange-strong);
+  --color-tint-teal: var(--tint-teal);      --color-tint-teal-strong: var(--tint-teal-strong);
+  --color-tint-pink: var(--tint-pink);      --color-tint-pink-strong: var(--tint-pink-strong);
+
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-2xl: 24px;
+  --radius-3xl: 28px;
+  --radius-4xl: 32px;
+
+  --shadow-raised: var(--elev-raised);
+  --shadow-float: var(--elev-float);
+  --shadow-cta: var(--elev-cta);
+}
+
+@theme {
+  /* type scale §4.2 (rem so it follows user font scaling) */
+  --text-display: 2.25rem;   --text-display--line-height: 2.75rem;   --text-display--letter-spacing: -0.02em;  --text-display--font-weight: 800;
+  --text-title: 1.75rem;     --text-title--line-height: 2.25rem;     --text-title--letter-spacing: -0.02em;    --text-title--font-weight: 800;
+  --text-hero: 1.625rem;     --text-hero--line-height: 2rem;         --text-hero--letter-spacing: -0.01em;     --text-hero--font-weight: 800;
+  --text-stat: 1.75rem;      --text-stat--line-height: 2rem;         --text-stat--font-weight: 800;
+  --text-section: 1.125rem;  --text-section--line-height: 1.625rem;  --text-section--font-weight: 800;
+  --text-subsection: 1rem;   --text-subsection--line-height: 1.5rem; --text-subsection--font-weight: 700;
+  --text-body: 0.9375rem;    --text-body--line-height: 1.5rem;
+  --text-body-sm: 0.875rem;  --text-body-sm--line-height: 1.25rem;
+  --text-caption: 0.8125rem; --text-caption--line-height: 1.125rem;
+  --text-micro: 0.75rem;     --text-micro--line-height: 1rem;        --text-micro--letter-spacing: 0.01em;
+
+  --animate-pulse-soft: pulse-soft 1.6s ease-in-out infinite;
+  @keyframes pulse-soft { 50% { opacity: .55; } }
+  --animate-spin-slow: spin 1s linear infinite;
+}
+
+@layer base {
+  html { color-scheme: light; }
+  html.dark { color-scheme: dark; }
+  body { @apply bg-background text-foreground font-sans antialiased text-body; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  ::placeholder { color: var(--muted-foreground); opacity: 1; }
+  button:not(:disabled), [role="button"]:not([aria-disabled="true"]) { cursor: pointer; }
+  input[type="checkbox"], input[type="radio"] { accent-color: var(--primary); }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  }
+  html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after {
+    animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important;
+  }
+}
+
+/* Sanitised Moodle HTML (course summaries, assignment intros). */
+@layer components {
+  .prose-moodle { @apply text-body text-foreground; overflow-wrap: anywhere; }
+  .prose-moodle p { @apply my-2; }
+  .prose-moodle a { @apply text-primary font-semibold underline underline-offset-2; }
+  .prose-moodle ul { @apply my-2 list-disc ps-6; }
+  .prose-moodle ol { @apply my-2 list-decimal ps-6; }
+  .prose-moodle h3, .prose-moodle h4 { @apply mt-3 mb-1 text-subsection; }
+  .prose-moodle strong { @apply font-bold; }
+  .prose-moodle img { max-width: 100%; height: auto; border-radius: 12px; }
+  .prose-moodle code { @apply rounded bg-muted px-1 text-body-sm; }
+}

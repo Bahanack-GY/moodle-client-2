@@ -1,0 +1,17 @@
+# Used instead of Caddyfile when the optional bundled Moodle runs
+# (COMPOSE_PROFILES=moodle in .env): everything from Caddyfile, plus Moodle on
+# its own address.
+#
+#   MOODLE_SITE_ADDRESS  "moodle.mc.example.cm" (automatic HTTPS), or
+#                        "http://:8081" on a school LAN (plain http, port 8081).
+# It must match MOODLE_URL (Moodle's own wwwroot).
+
+import Caddyfile
+
+{$MOODLE_SITE_ADDRESS} {
+	encode zstd gzip
+	request_body {
+		max_size 200MB
+	}
+	reverse_proxy moodle:8080
+}
