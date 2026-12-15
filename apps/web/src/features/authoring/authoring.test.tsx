@@ -37,7 +37,7 @@ describe('Course authoring (teacher)', () => {
     let dialog = await openAddContent(u, /Semaine 8 — Tests utilisateurs/);
     expect(dialog).toHaveAccessibleDescription('Dans la section « Semaine 8 — Tests utilisateurs »');
     const choices = within(dialog).getByRole('list', { name: 'Que voulez-vous ajouter ?' });
-    expect(within(choices).getAllByRole('button')).toHaveLength(5);
+    expect(within(choices).getAllByRole('button')).toHaveLength(6);
     await expectNoA11yViolations();
     await u.click(within(choices).getByRole('button', { name: /Page de texte/ }));
     dialog = screen.getByRole('dialog', { name: 'Page de texte' });

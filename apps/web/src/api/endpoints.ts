@@ -53,6 +53,9 @@ import type {
   AuthoringResultDto,
   AuthoringStatusDto,
   CreateContentRequest,
+  AssignmentDraftDto,
+  AssignmentEditorDto,
+  CreateAssignmentRequest,
   CreateQuizRequest,
   QuizDraftDto,
   QuizEditorDto,
@@ -237,6 +240,12 @@ export const endpoints = {
     quiz: (moduleId: string) => api<QuizEditorDto>(`/authoring/quizzes/${enc(moduleId)}`),
     updateQuiz: (moduleId: string, body: QuizDraftDto) =>
       api<AuthoringResultDto>(`/authoring/quizzes/${enc(moduleId)}`, { method: 'PUT', body }),
+    // Assignments (ADR-015); deleted like any content (deleteModule).
+    createAssignment: (courseId: string, body: CreateAssignmentRequest) =>
+      api<AuthoringResultDto>(`/authoring/courses/${enc(courseId)}/assignments`, { method: 'POST', body }),
+    assignment: (moduleId: string) => api<AssignmentEditorDto>(`/authoring/assignments/${enc(moduleId)}`),
+    updateAssignment: (moduleId: string, body: AssignmentDraftDto) =>
+      api<AuthoringResultDto>(`/authoring/assignments/${enc(moduleId)}`, { method: 'PUT', body }),
   },
 
   // --- self-registration (ADR-013; public; online only) ---
@@ -281,6 +290,11 @@ export const endpoints = {
   publicConfig: () => api<PublicConfigDto>('/config/public', { silent: true }),
 
   // --- administration (web; ADMIN reads, SUPERADMIN acts) ---
+  /** A teacher creates their own course (ADR-012, amended). */
+  teaching: {
+    categories: () => api<AdminCategoryDto[]>('/teaching/course-categories'),
+    createCourse: (body: CreateCourseRequest) => api<CreateCourseResponse>('/teaching/courses', { method: 'POST', body }),
+  },
   admin: {
     overview: () => api<AdminOverviewDto>('/admin/overview'),
     users: () => api<AdminUserDto[]>('/admin/users'),

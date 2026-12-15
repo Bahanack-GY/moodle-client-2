@@ -3,10 +3,12 @@ import { MoodleApiError, TEACHER_ROLE_SHORTNAMES } from '@mc/moodle';
 import {
   ApiErrorCode,
   UserRole,
+  assignmentIssues,
   plainToHtml,
   quizDraftProblems,
   quizIssues,
   type ApiErrorBody,
+  type AssignmentEditorDto,
   type AuthUser,
   type AuthoringResultDto,
   type AuthoringStatusDto,
@@ -18,6 +20,7 @@ import { apiError, causeOf } from '../common/api-error.ts';
 import { MoodleGateway, type MoodleSession } from '../moodle/moodle-gateway.service.ts';
 import { MoodleMirrorService } from '../mirror/moodle-mirror.service.ts';
 import { PrismaService } from '../prisma/prisma.service.ts';
+import { fromMoodleAssign, readAssignmentDraft, toMoodleAssign } from './assign-mapping.ts';
 import { fromMoodleQuiz, readQuizDraft, toMoodleQuiz } from './quiz-mapping.ts';
 
 export interface UploadedContentFile {
@@ -181,6 +184,39 @@ export class AuthoringService {
     return { courseId: course.id, moodleId: module.serverId! };
   }
 
+  // ------------------------------------------------------------------ assignments (ADR-015)
+
+  async createAssignment(user: AuthUser, courseId: string, body: unknown): Promise<AuthoringResultDto> {
+    const course = await this.teachingCourse(user, courseId);
+    const draft = readAssignmentDraft(body);
+    const problems = assignmentIssues(draft);
+    if (problems.length) throw validation(problems);
+    const sectionNum = await this.sectionNumber(user, course, draft.sectionId);
+    const r = await this.write(user, (s) => s.client.authoringSaveAssign(s.token, { ...toMoodleAssign(draft), courseid: course.serverId!, section: sectionNum }));
+    await this.afterWrite(user, course);
+    return { courseId: course.id, moodleId: r.data.cmid };
+  }
+
+  async getAssignment(user: AuthUser, moduleId: string): Promise<AssignmentEditorDto> {
+    const { module } = await this.teachingModule(user, moduleId, 'assign');
+    const r = await this.write(user, (s) => s.client.authoringGetAssign(s.token, module.serverId!));
+    const row = await this.prisma.assignment.findFirst({ where: { userId: user.id, serverId: r.data.assignid }, select: { id: true } });
+    return fromMoodleAssign(r.data, module.id, row?.id ?? null);
+  }
+
+  async updateAssignment(user: AuthUser, moduleId: string, body: unknown): Promise<AuthoringResultDto> {
+    const { module, course } = await this.teachingModule(user, moduleId, 'assign');
+    const draft = readAssignmentDraft(body);
+    const problems = assignmentIssues(draft);
+    if (problems.length) throw validation(problems);
+    const current = await this.write(user, (s) => s.client.authoringGetAssign(s.token, module.serverId!));
+    await this.write(user, (s) =>
+      s.client.authoringSaveAssign(s.token, { ...toMoodleAssign(draft, current.data.intro), courseid: course.serverId!, cmid: module.serverId! }),
+    );
+    await this.afterWrite(user, course);
+    return { courseId: course.id, moodleId: module.serverId! };
+  }
+
   // ------------------------------------------------------------------ internals
 
   /** Does this user teach the course (or administer the site)? */
@@ -226,6 +262,9 @@ export class AuthoringService {
           throw apiError(403, ApiErrorCode.FORBIDDEN, 'Moodle refused: you do not have the permission to change this course', cause);
         }
         if (cause.errorcode === 'quizhasattempts') throw apiError(409, ApiErrorCode.CONFLICT, cause.message, cause);
+        // The plugin's own checks (ADR-015), when Moodle's limits are stricter than ours (e.g. gradepointmax).
+        const assignIssue = MOODLE_ASSIGN_ERRORS[cause.errorcode];
+        if (assignIssue) throw validation([assignIssue]);
         if (/invalidrecord|servicenotavailable|accessexception/.test(cause.errorcode) && /external_functions|function/i.test(cause.message)) {
           this.pluginSeen = { at: Date.now(), available: false };
           throw apiError(502, ApiErrorCode.MOODLE_ERROR, 'The Moodle authoring plugin (local_mcauthoring) is not installed', cause);
@@ -249,6 +288,15 @@ export class AuthoringService {
     }
   }
 }
+
+/** local_mcauthoring_save_assign error codes -> our validation codes (AssignmentIssue). */
+const MOODLE_ASSIGN_ERRORS: Record<string, string> = {
+  invalidassignname: 'name',
+  nosubmissiontype: 'submissionTypes',
+  invalidassigndates: 'dates',
+  invalidassigngrade: 'maxGrade',
+  invalidmaxfiles: 'maxFiles',
+};
 
 function validation(details: string[]): HttpException {
   const body: ApiErrorBody = { statusCode: 400, code: ApiErrorCode.VALIDATION_FAILED, message: 'Invalid request', details };

@@ -147,6 +147,8 @@ export default {
     created: 'Cours « {{name}} » créé',
     createdTitle: 'Cours créé',
     warningTitle: 'Les enseignants n’ont pas pu être ajoutés',
+    teacherDescription: 'Le cours est créé dans Moodle et vous en êtes l’enseignant. Les étudiants pourront demander à s’y inscrire.',
+    youTeach: 'Vous serez l’enseignant de ce cours. Vous pourrez ensuite y ajouter du contenu, des devoirs et des quiz.',
   },
   members: {
     moodleId: 'Identifiant Moodle {{id}}',

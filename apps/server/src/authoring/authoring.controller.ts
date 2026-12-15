@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Inject, Param, ParseUUIDPipe, Patch, Post, Put, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { CurrentUser, MAX_SUBMISSION_FILE_BYTES, Roles } from '@mc/core';
-import { UserRole, type AuthUser, type AuthoringResultDto, type AuthoringStatusDto, type CreateContentRequest, type QuizEditorDto } from '@mc/types';
+import { UserRole, type AssignmentEditorDto, type AuthUser, type AuthoringResultDto, type AuthoringStatusDto, type CreateContentRequest, type QuizEditorDto } from '@mc/types';
 import { AuthoringService } from './authoring.service.ts';
 
 type Multipart = { originalname: string; mimetype: string; buffer: Buffer };
@@ -82,6 +82,22 @@ export class AuthoringController {
   @Put('quizzes/:moduleId')
   updateQuiz(@CurrentUser() user: AuthUser, @Param('moduleId', ParseUUIDPipe) moduleId: string, @Body() body: unknown): Promise<AuthoringResultDto> {
     return this.authoring.updateQuiz(user, moduleId, body);
+  }
+
+  // Assignments (ADR-015). Not /assignments/:id: that is the student / grading view (core).
+  @Post('courses/:courseId/assignments')
+  createAssignment(@CurrentUser() user: AuthUser, @Param('courseId', ParseUUIDPipe) courseId: string, @Body() body: unknown): Promise<AuthoringResultDto> {
+    return this.authoring.createAssignment(user, courseId, body);
+  }
+
+  @Get('assignments/:moduleId')
+  getAssignment(@CurrentUser() user: AuthUser, @Param('moduleId', ParseUUIDPipe) moduleId: string): Promise<AssignmentEditorDto> {
+    return this.authoring.getAssignment(user, moduleId);
+  }
+
+  @Put('assignments/:moduleId')
+  updateAssignment(@CurrentUser() user: AuthUser, @Param('moduleId', ParseUUIDPipe) moduleId: string, @Body() body: unknown): Promise<AuthoringResultDto> {
+    return this.authoring.updateAssignment(user, moduleId, body);
   }
 }
 

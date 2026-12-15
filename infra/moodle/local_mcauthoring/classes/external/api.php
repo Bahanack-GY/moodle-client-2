@@ -581,7 +581,267 @@ class api extends external_api {
         ]);
     }
 
+    // ------------------------------------------------------------------ assignments
+
+    /**
+     * Parameters of save_assign.
+     * @return external_function_parameters
+     */
+    public static function save_assign_parameters(): external_function_parameters {
+        return new external_function_parameters([
+            'courseid' => new external_value(PARAM_INT, 'Course id'),
+            'section' => new external_value(PARAM_INT, 'Section number (new assignment)', VALUE_DEFAULT, 0),
+            'cmid' => new external_value(PARAM_INT, 'Existing assignment course module; 0 = create', VALUE_DEFAULT, 0),
+            'name' => new external_value(PARAM_TEXT, 'Assignment name'),
+            'intro' => new external_value(PARAM_RAW, 'Instructions (HTML)', VALUE_DEFAULT, ''),
+            'visible' => new external_value(PARAM_BOOL, 'Visible to students', VALUE_DEFAULT, true),
+            'allowsubmissionsfromdate' => new external_value(PARAM_INT, 'Submissions open (unix time, 0 = now)', VALUE_DEFAULT, 0),
+            'duedate' => new external_value(PARAM_INT, 'Due (unix time, 0 = none)', VALUE_DEFAULT, 0),
+            'cutoffdate' => new external_value(PARAM_INT, 'No submissions after (unix time, 0 = none)', VALUE_DEFAULT, 0),
+            'gradingduedate' => new external_value(PARAM_INT, 'Grading reminder (unix time, 0 = none)', VALUE_DEFAULT, 0),
+            'grade' => new external_value(PARAM_FLOAT, 'Maximum grade (points)', VALUE_DEFAULT, 20),
+            'onlinetext' => new external_value(PARAM_BOOL, 'Online text submissions', VALUE_DEFAULT, true),
+            'file' => new external_value(PARAM_BOOL, 'File submissions', VALUE_DEFAULT, false),
+            'maxfiles' => new external_value(PARAM_INT, 'File submissions: maximum number of files', VALUE_DEFAULT, 1),
+            'maxbytes' => new external_value(PARAM_INT, 'File submissions: maximum size per file (0 = course limit)',
+                VALUE_DEFAULT, 0),
+        ]);
+    }
+
+    /**
+     * Create or update an assignment (mod_assign) through create_module() / update_moduleinfo(),
+     * as the editing form does. Online text and / or file submissions; every other setting
+     * keeps mod_assign's defaults on creation (drafts on, no statement, no groups, one attempt,
+     * feedback comments) and its current value on update.
+     *
+     * @param int $courseid
+     * @param int $section
+     * @param int $cmid
+     * @param string $name
+     * @param string $intro
+     * @param bool $visible
+     * @param int $allowsubmissionsfromdate
+     * @param int $duedate
+     * @param int $cutoffdate
+     * @param int $gradingduedate
+     * @param float $grade
+     * @param bool $onlinetext
+     * @param bool $file
+     * @param int $maxfiles
+     * @param int $maxbytes
+     * @return array
+     */
+    public static function save_assign(int $courseid, int $section = 0, int $cmid = 0, string $name = '', string $intro = '',
+            bool $visible = true, int $allowsubmissionsfromdate = 0, int $duedate = 0, int $cutoffdate = 0,
+            int $gradingduedate = 0, float $grade = 20, bool $onlinetext = true, bool $file = false, int $maxfiles = 1,
+            int $maxbytes = 0): array {
+        global $CFG;
+        require_once($CFG->dirroot . '/course/lib.php');
+        require_once($CFG->dirroot . '/course/modlib.php');
+        require_once($CFG->dirroot . '/mod/assign/locallib.php');
+        $p = self::validate_parameters(self::save_assign_parameters(), compact('courseid', 'section', 'cmid', 'name', 'intro',
+            'visible', 'allowsubmissionsfromdate', 'duedate', 'cutoffdate', 'gradingduedate', 'grade', 'onlinetext', 'file',
+            'maxfiles', 'maxbytes'));
+        $course = get_course($p['courseid']);
+        $coursecontext = context_course::instance($course->id);
+        self::validate_context($coursecontext);
+        require_capability('moodle/course:manageactivities', $coursecontext);
+
+        // The editing form's checks.
+        $p['name'] = trim($p['name']);
+        if ($p['name'] === '') {
+            throw new moodle_exception('invalidassignname', 'local_mcauthoring');
+        }
+        if (!$p['onlinetext'] && !$p['file']) {
+            throw new moodle_exception('nosubmissiontype', 'local_mcauthoring');
+        }
+        $from = $p['allowsubmissionsfromdate'];
+        $due = $p['duedate'];
+        $cutoff = $p['cutoffdate'];
+        $gradingdue = $p['gradingduedate'];
+        if (($from && $due && $due <= $from) || ($cutoff && $due && $cutoff < $due) || ($cutoff && $from && $cutoff < $from)
+                || ($gradingdue && $due && $gradingdue < $due) || ($gradingdue && $from && $gradingdue < $from)
+                || min($from, $due, $cutoff, $gradingdue) < 0) {
+            throw new moodle_exception('invalidassigndates', 'local_mcauthoring');
+        }
+        $gradepointmax = (int) ($CFG->gradepointmax ?? 100);
+        if ($p['grade'] <= 0 || $p['grade'] > $gradepointmax) {
+            throw new moodle_exception('invalidassigngrade', 'local_mcauthoring', '', $gradepointmax);
+        }
+        $sitemaxfiles = (int) (get_config('assignsubmission_file', 'maxfiles') ?: 20);
+        if ($p['file'] && ($p['maxfiles'] < 1 || $p['maxfiles'] > $sitemaxfiles)) {
+            throw new moodle_exception('invalidmaxfiles', 'local_mcauthoring', '', $sitemaxfiles);
+        }
+        // Never above what the course allows (0 = the course limit).
+        $limit = get_max_upload_file_size($CFG->maxbytes, $course->maxbytes);
+        $bytes = max(0, $p['maxbytes']);
+        if ($limit > 0 && $bytes > $limit) {
+            $bytes = 0;
+        }
+
+        if (empty($p['cmid'])) {
+            $mi = self::moduleinfo($course, 'assign', $p['section'], $p['visible'], $p['name'], $p['intro']);
+            foreach (self::assign_defaults() as $k => $v) {
+                $mi->$k = $v;
+            }
+            // Feedback plugins as the site enables them by default (comments, files, PDF annotation...).
+            foreach (\core_component::get_plugin_list('assignfeedback') as $plugin => $unused) {
+                $mi->{"assignfeedback_{$plugin}_enabled"} = (int) get_config("assignfeedback_{$plugin}", 'default');
+            }
+            $mi->assignsubmission_comments_enabled = 1;
+            $mi->assignsubmission_onlinetext_wordlimit_enabled = 0;
+            $mi->assignsubmission_onlinetext_wordlimit = 0;
+            $mi->assignsubmission_file_filetypes = '';
+        } else {
+            $cm = get_coursemodule_from_id('assign', $p['cmid'], $course->id, false, MUST_EXIST);
+            $context = context_module::instance($cm->id);
+            require_capability('moodle/course:manageactivities', $context);
+            // Everything the form would show, then our changes on top.
+            [$cm, , , $mi] = get_moduleinfo_data($cm, $course);
+            $assign = new \assign($context, $cm, $course);
+            foreach (array_merge($assign->get_submission_plugins(), $assign->get_feedback_plugins()) as $plugin) {
+                $mi->{$plugin->get_subtype() . '_' . $plugin->get_type() . '_enabled'} = $plugin->is_enabled() ? 1 : 0;
+            }
+            $onlinetextplugin = $assign->get_submission_plugin_by_type('onlinetext');
+            $mi->assignsubmission_onlinetext_wordlimit_enabled = (int) $onlinetextplugin->get_config('wordlimitenabled');
+            $mi->assignsubmission_onlinetext_wordlimit = (int) $onlinetextplugin->get_config('wordlimit');
+            $mi->assignsubmission_file_filetypes = (string) $assign->get_submission_plugin_by_type('file')->get_config('filetypeslist');
+            $commentsplugin = $assign->get_feedback_plugin_by_type('comments');
+            $mi->assignfeedback_comments_commentinline = $commentsplugin ? (int) $commentsplugin->get_config('commentinline') : 0;
+            $mi->name = $p['name'];
+            $mi->introeditor['text'] = $p['intro'];
+            $mi->introeditor['format'] = FORMAT_HTML;
+            $mi->visible = $p['visible'] ? 1 : 0;
+        }
+        $mi->allowsubmissionsfromdate = $from;
+        $mi->duedate = $due;
+        $mi->cutoffdate = $cutoff;
+        $mi->gradingduedate = $gradingdue;
+        $mi->grade = $p['grade'];
+        $mi->assignsubmission_onlinetext_enabled = $p['onlinetext'] ? 1 : 0;
+        $mi->assignsubmission_file_enabled = $p['file'] ? 1 : 0;
+        $mi->assignsubmission_file_maxfiles = $p['file'] ? $p['maxfiles'] : max(1, $p['maxfiles']);
+        $mi->assignsubmission_file_maxsizebytes = $bytes;
+
+        if (empty($p['cmid'])) {
+            // create_module() checks moodle/course:manageactivities and mod/assign:addinstance.
+            $mi = create_module($mi);
+            $cmid = (int) $mi->coursemodule;
+            $instance = (int) $mi->instance;
+        } else {
+            update_moduleinfo($cm, $mi, $course);
+            $cmid = (int) $cm->id;
+            $instance = (int) $cm->instance;
+        }
+        return ['cmid' => $cmid, 'assignid' => $instance];
+    }
+
+    /**
+     * Returns of save_assign.
+     * @return external_single_structure
+     */
+    public static function save_assign_returns(): external_single_structure {
+        return new external_single_structure([
+            'cmid' => new external_value(PARAM_INT, 'Course module id'),
+            'assignid' => new external_value(PARAM_INT, 'Assignment id'),
+        ]);
+    }
+
+    /**
+     * Parameters of get_assign.
+     * @return external_function_parameters
+     */
+    public static function get_assign_parameters(): external_function_parameters {
+        return new external_function_parameters(['cmid' => new external_value(PARAM_INT, 'Assignment course module id')]);
+    }
+
+    /**
+     * An assignment's settings, for editing.
+     *
+     * @param int $cmid
+     * @return array
+     */
+    public static function get_assign(int $cmid): array {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/mod/assign/locallib.php');
+        $p = self::validate_parameters(self::get_assign_parameters(), ['cmid' => $cmid]);
+        $cm = get_coursemodule_from_id('assign', $p['cmid'], 0, false, MUST_EXIST);
+        $context = context_module::instance($cm->id);
+        self::validate_context($context);
+        require_capability('moodle/course:manageactivities', $context);
+        $course = get_course($cm->course);
+        $assign = new \assign($context, $cm, $course);
+        $a = $assign->get_instance();
+        $onlinetext = $assign->get_submission_plugin_by_type('onlinetext');
+        $file = $assign->get_submission_plugin_by_type('file');
+        $submitted = $DB->record_exists_select('assign_submission',
+            "assignment = :id AND status = :status AND latest = 1", ['id' => $a->id, 'status' => ASSIGN_SUBMISSION_STATUS_SUBMITTED]);
+        return [
+            'cmid' => (int) $cm->id,
+            'assignid' => (int) $a->id,
+            'name' => $a->name,
+            'intro' => (string) $a->intro,
+            'section' => (int) $DB->get_field('course_sections', 'section', ['id' => $cm->section]),
+            'visible' => (bool) $cm->visible,
+            'allowsubmissionsfromdate' => (int) $a->allowsubmissionsfromdate,
+            'duedate' => (int) $a->duedate,
+            'cutoffdate' => (int) $a->cutoffdate,
+            'gradingduedate' => (int) $a->gradingduedate,
+            'grade' => (float) $a->grade,
+            'onlinetext' => (bool) ($onlinetext && $onlinetext->is_enabled()),
+            'file' => (bool) ($file && $file->is_enabled()),
+            'maxfiles' => (int) ($file ? $file->get_config('maxfilesubmissions') : 1) ?: 1,
+            'maxbytes' => (int) ($file ? $file->get_config('maxsubmissionsizebytes') : 0),
+            'hassubmissions' => $submitted,
+        ];
+    }
+
+    /**
+     * Returns of get_assign.
+     * @return external_single_structure
+     */
+    public static function get_assign_returns(): external_single_structure {
+        return new external_single_structure([
+            'cmid' => new external_value(PARAM_INT, 'Course module id'),
+            'assignid' => new external_value(PARAM_INT, 'Assignment id'),
+            'name' => new external_value(PARAM_TEXT, 'Name'),
+            'intro' => new external_value(PARAM_RAW, 'Instructions (HTML)'),
+            'section' => new external_value(PARAM_INT, 'Section number'),
+            'visible' => new external_value(PARAM_BOOL, 'Visible to students'),
+            'allowsubmissionsfromdate' => new external_value(PARAM_INT, 'Submissions open (0 = now)'),
+            'duedate' => new external_value(PARAM_INT, 'Due (0 = none)'),
+            'cutoffdate' => new external_value(PARAM_INT, 'Cut-off (0 = none)'),
+            'gradingduedate' => new external_value(PARAM_INT, 'Grading reminder (0 = none)'),
+            'grade' => new external_value(PARAM_FLOAT, 'Maximum grade (negative = scale, 0 = no grade)'),
+            'onlinetext' => new external_value(PARAM_BOOL, 'Online text submissions'),
+            'file' => new external_value(PARAM_BOOL, 'File submissions'),
+            'maxfiles' => new external_value(PARAM_INT, 'Maximum number of files'),
+            'maxbytes' => new external_value(PARAM_INT, 'Maximum size per file (0 = course limit)'),
+            'hassubmissions' => new external_value(PARAM_BOOL, 'Students have submitted work'),
+        ]);
+    }
+
     // ------------------------------------------------------------------ internals
+
+    /**
+     * Assignment settings the editing form would send by default (as mod_assign's generator):
+     * drafts, no submission statement, no group submission, no blind marking or workflow,
+     * one attempt, student notifications on.
+     *
+     * @return array
+     */
+    private static function assign_defaults(): array {
+        return [
+            'alwaysshowdescription' => 1, 'submissiondrafts' => 1, 'requiresubmissionstatement' => 0,
+            'sendnotifications' => 0, 'sendlatenotifications' => 0, 'sendstudentnotifications' => 1,
+            'teamsubmission' => 0, 'requireallteammemberssubmit' => 0, 'teamsubmissiongroupingid' => 0,
+            'preventsubmissionnotingroup' => 0, 'blindmarking' => 0, 'hidegrader' => 0,
+            'attemptreopenmethod' => ASSIGN_ATTEMPT_REOPEN_METHOD_UNTILPASS, 'maxattempts' => 1,
+            'markingworkflow' => 0, 'markingallocation' => 0, 'markinganonymous' => 0,
+            'markercount' => 1, 'optionalmarkercount' => 0, 'activityformat' => FORMAT_HTML,
+            'timelimit' => 0, 'submissionattachments' => 0, 'completionsubmit' => 0, 'gradepenalty' => 0,
+        ];
+    }
 
     /**
      * The fields create_module() needs for any module.

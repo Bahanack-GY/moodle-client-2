@@ -39,7 +39,7 @@ Tout ce qui est fait hors ligne part automatiquement vers Moodle dès que la con
 | Rôle | Ce qu'il peut faire |
 |---|---|
 | **Étudiant** | Tableau de bord « À faire », cours et contenus (lisibles hors ligne sur le bureau), devoirs (texte + fichiers, brouillons hors ligne), quiz (hors ligne si autorisé), notes, calendrier, médiathèque, messagerie, appels audio/vidéo avec partage d'écran et de fichiers, inscription autonome et demandes d'inscription aux cours (catalogue) |
-| **Enseignant** | Tout ce qui précède, plus : correction des devoirs (« À corriger »), carnet de notes avec export CSV, création de contenus et de quiz, résultats des quiz, participants du cours, page **Demandes** (accepter/refuser des étudiants, en masse) et **période d'inscription** par cours. Un enseignant peut aussi postuler depuis la page de connexion, avec pièces justificatives (KYC) |
+| **Enseignant** | Tout ce qui précède, plus : **création de ses propres cours**, correction des devoirs (« À corriger »), carnet de notes avec export CSV, création de contenus et de quiz, résultats des quiz, participants du cours, page **Demandes** (accepter/refuser des étudiants, en masse) et **période d'inscription** par cours. Un enseignant peut aussi postuler depuis la page de connexion, avec pièces justificatives (KYC) |
 | **Superadmin** | Console d'administration : comptes et rôles, création de cours et affectation des enseignants, validation des candidatures enseignants (KYC), appareils, journal d'activité, annonce, token serveur Moodle, ouverture des inscriptions |
 
 Synchronisation automatique (M1), console Superadmin (M2), interface soignée (M3 : clair/sombre, français/anglais, clavier et lecteurs d'écran), messagerie (M4), exécutable installable (M5), token serveur Moodle (M6). Les scénarios S6 à S12 du cahier des charges sont couverts par des tests de bout en bout.
@@ -164,7 +164,7 @@ L'installateur est fait pour des utilisateurs non techniciens. Il installe sans 
 | Commande | Ce qui est testé |
 |---|---|
 | `pnpm test` | tests unitaires et de composants (Vitest, Node test runner) |
-| `pnpm e2e` | 13 suites de bout en bout contre le **vrai** Moodle : connexion, synchronisation hors ligne (S6, S7, S9, S12), console Superadmin (S8), correction, fichiers, messagerie temps réel, appels, quiz, création de contenus, création de cours, inscriptions et candidatures, périodes d'inscription. Le serveur central doit tourner avec `AUTH_RATE_LIMIT_PER_MIN=100 REGISTRATION_RATE_LIMIT_PER_HOUR=100` |
+| `pnpm e2e` | 14 suites de bout en bout contre le **vrai** Moodle : connexion, synchronisation hors ligne (S6, S7, S9, S12), console Superadmin (S8), correction, fichiers, messagerie temps réel, appels, quiz, création de contenus, devoirs (création, remise, correction), création de cours, inscriptions et candidatures, périodes d'inscription. Le serveur central doit tourner avec `AUTH_RATE_LIMIT_PER_MIN=100 REGISTRATION_RATE_LIMIT_PER_HOUR=100` |
 | `pnpm --filter @mc/web test:e2e` | Playwright avec données simulées : accessibilité (axe), clavier, captures d'écran (clair/sombre, 1280 et 375 px) |
 | `pnpm e2e:ui` | Playwright sur la vraie pile : parcours par rôle dans le navigateur et application de bureau **empaquetée** avec coupure réseau |
 | `node scripts/sandbox/run-s10.mjs` | S10 : installation sur une machine Windows vierge (Windows Sandbox), première synchronisation, travail hors ligne, resynchronisation automatique |
@@ -251,6 +251,7 @@ Côté Node, l'isolation est assurée par pnpm (dépendances locales au projet) 
 | `/assignments`, `/assignments/:assignmentId` | devoirs / « À corriger », remise ou correction |
 | `/quizzes`, `/quizzes/:quizId` | quiz (réponse pour l'étudiant, résultats pour l'enseignant) |
 | `/courses/:courseId/quizzes/new`, `/courses/:courseId/quizzes/:moduleId/edit` | éditeur de quiz |
+| `/courses/:courseId/assignments/new`, `/courses/:courseId/assignments/:moduleId/edit` | éditeur de devoir (ADR-015) |
 | `/grades`, `/calendar`, `/media`, `/messages`, `/messages/:conversationKey` | notes, calendrier, médiathèque, messagerie |
 | `/demandes` | demandes d'inscription (enseignants, administrateurs) |
 | `/admin`, `/admin/:section` | console d'administration |
@@ -266,9 +267,9 @@ Côté Node, l'isolation est assurée par pnpm (dépendances locales au projet) 
 | [`apps/server/src/auth/auth.controller.ts`](apps/server/src/auth/auth.controller.ts), [`devices.controller.ts`](apps/server/src/auth/devices.controller.ts) | `/auth`, `/auth/devices` | connexion via Moodle, appareils |
 | [`apps/server/src/courses/course-import.controller.ts`](apps/server/src/courses/course-import.controller.ts) | `/courses` | import de cours (serveur central) |
 | [`apps/server/src/sync/sync.controller.ts`](apps/server/src/sync/sync.controller.ts) | `/sync` | synchronisation `pull` / `push` |
-| [`apps/server/src/admin/admin.controller.ts`](apps/server/src/admin/admin.controller.ts) | `/admin` | console Superadmin |
+| [`apps/server/src/admin/admin.controller.ts`](apps/server/src/admin/admin.controller.ts) | `/admin`, `/teaching` | console Superadmin ; création d'un cours par un enseignant |
 | [`apps/server/src/registration/registration.controller.ts`](apps/server/src/registration/registration.controller.ts) | `/registration`, `/catalogue`, `/enrolment-requests`, `/enrolment-windows`, `/admin/teacher-applications` | inscriptions, demandes, périodes, candidatures |
-| [`apps/server/src/authoring/authoring.controller.ts`](apps/server/src/authoring/authoring.controller.ts) | `/authoring` | création de contenus et de quiz |
+| [`apps/server/src/authoring/authoring.controller.ts`](apps/server/src/authoring/authoring.controller.ts) | `/authoring` | création de contenus, de quiz et de devoirs (`POST /authoring/courses/:courseId/assignments`, `GET`/`PUT /authoring/assignments/:moduleId`, ADR-015) |
 | [`apps/server/src/realtime/realtime.controller.ts`](apps/server/src/realtime/realtime.controller.ts), [`calls/calls.controller.ts`](apps/server/src/calls/calls.controller.ts) | `/chat`, `/calls` | temps réel, fichiers de conversation, appels |
 | `apps/desktop/src/**/*.controller.ts` | mêmes préfixes | backend local du poste (hors ligne), relais vers le serveur central |
 

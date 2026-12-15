@@ -77,7 +77,8 @@ export class CentralAssignments extends PushBacked implements AssignmentsPort {
       orderBy: [{ dueDate: 'asc' }, { name: 'asc' }],
     });
     const staged = await this.stagedFiles(user, rows.map((a) => a.id));
-    return rows.map((a) => toAssignmentDto(a, staged.get(a.id) ?? []));
+    const modules = await this.moduleIds(user, rows);
+    return rows.map((a) => ({ ...toAssignmentDto(a, staged.get(a.id) ?? []), moduleId: modules.get(a.serverId ?? -1) ?? null }));
   }
 
   async get(user: AuthUser, id: string): Promise<AssignmentDto | null> {
@@ -87,7 +88,16 @@ export class CentralAssignments extends PushBacked implements AssignmentsPort {
     });
     if (!a) return null;
     const staged = await this.stagedFiles(user, [a.id]);
-    return toAssignmentDto(a, staged.get(a.id) ?? []);
+    const modules = await this.moduleIds(user, [a]);
+    return { ...toAssignmentDto(a, staged.get(a.id) ?? []), moduleId: modules.get(a.serverId ?? -1) ?? null };
+  }
+
+  /** Moodle assign id -> our course module id (the 'assign' module whose instance it is): the teacher's edit link (ADR-015). */
+  private async moduleIds(user: AuthUser, rows: { serverId: number | null }[]): Promise<Map<number, string>> {
+    const ids = rows.map((r) => r.serverId).filter((id): id is number => id !== null);
+    if (!ids.length) return new Map();
+    const modules = await this.prisma.module.findMany({ where: { userId: user.id, modType: 'assign', instance: { in: ids } }, select: { id: true, instance: true } });
+    return new Map(modules.map((m) => [m.instance!, m.id]));
   }
 
   /** Files staged for the next save, per assignment (they are the full new set: see attachFile). */

@@ -10,14 +10,15 @@ import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { dmConversationKey, type GradingItemDto } from '@mc/types';
-import { ArrowLeft01Icon, ArrowRight01Icon, AssignmentsIcon, FloppyDiskIcon, Search01Icon } from '@hugeicons/core-free-icons';
+import { ArrowLeft01Icon, ArrowRight01Icon, AssignmentsIcon, FloppyDiskIcon, PencilEdit02Icon, Search01Icon } from '@hugeicons/core-free-icons';
+import { Link } from 'react-router';
 import type { AssignmentView } from '../../api/types.ts';
 import { endpoints } from '../../api/endpoints.ts';
-import { qk, useGradingQueue } from '../../api/queries.ts';
+import { qk, useCourse, useGradingQueue } from '../../api/queries.ts';
 import { useSync } from '../../sync/SyncProvider.tsx';
 import { getRuntime } from '../../runtime.ts';
 import { StatusChip } from '../../components/status-chip.tsx';
-import { Button } from '../../components/ui/button.tsx';
+import { Button, buttonVariants } from '../../components/ui/button.tsx';
 import { TextArea, TextField } from '../../components/ui/field.tsx';
 import { Icon, Spinner } from '../../components/ui/icon.tsx';
 import { Avatar, Panel, Segmented, Skeleton } from '../../components/ui/misc.tsx';
@@ -210,6 +211,28 @@ function GradeForm({
   );
 }
 
+/**
+ * "Modifier le devoir" (ADR-015), for the course's teachers: the editor is keyed
+ * by course module (from the assignment, or found by name in the course outline).
+ */
+function EditAssignmentLink({ a }: { a: AssignmentView }) {
+  const { t } = useTranslation();
+  const course = useCourse(a.courseId).data;
+  if (!course?.canEdit) return null;
+  const moduleId =
+    a.moduleId ?? course.sections.flatMap((s) => s.modules).find((m) => m.modType === 'assign' && m.name === a.name)?.id ?? null;
+  if (!moduleId) return null;
+  return (
+    <Link
+      to={`/courses/${encodeURIComponent(a.courseId)}/assignments/${encodeURIComponent(moduleId)}/edit?from=assignment`}
+      className={buttonVariants({ variant: 'outline', size: 'sm' })}
+    >
+      <Icon icon={PencilEdit02Icon} size={18} />
+      {t('assignments.detail.edit')}
+    </Link>
+  );
+}
+
 export function GradingView({ a }: { a: AssignmentView }) {
   const myId = useUser().moodleUserId;
   const { t } = useTranslation();
@@ -283,7 +306,10 @@ export function GradingView({ a }: { a: AssignmentView }) {
 
   return (
     <div className="flex flex-col gap-4 md:gap-5">
-      <DueLine iso={a.dueDate} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <DueLine iso={a.dueDate} />
+        <EditAssignmentLink a={a} />
+      </div>
       {sync.phase === 'offline' && <OfflineBanner savedAt={sync.lastSyncedAt} />}
       <div ref={gridRef} className="grid grid-cols-1 gap-4 md:gap-5 lg:grid-cols-[20rem_minmax(0,1fr)_18rem]">
         {/* Pane 1: list */}

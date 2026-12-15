@@ -108,6 +108,38 @@ await step('a plain ADMIN-level read cannot enrol (SUPERADMIN only) — student 
   assert.equal(r.status, 403);
 });
 
+// ADR-012 (amended): a teacher creates their own course and is its teacher.
+await step('a student cannot use the teacher course creation (403)', async () => {
+  const r = await call('POST', '/teaching/courses', { token: s.student.accessToken, body: { fullname: 'x', shortname: 'x', categoryId: s.categoryId } });
+  assert.equal(r.status, 403, JSON.stringify(r.body));
+});
+
+await step('a teacher creates their own course, is its only teacher, and sees it', async () => {
+  const t = await login('prof.ngono', 'Prof_Dev_2026!');
+  const cats = await call('GET', '/teaching/course-categories', { token: t.accessToken });
+  assert.equal(cats.status, 200, JSON.stringify(cats.body));
+  // teacherMoodleUserIds is not part of the teacher form; an extra field is rejected (whitelist).
+  const sneaky = await call('POST', '/teaching/courses', {
+    token: t.accessToken,
+    body: { fullname: 'x', shortname: `ADM-${RUN}x`, categoryId: cats.body[0].id, teacherMoodleUserIds: [s.studentPerson.moodleUserId] },
+  });
+  assert.equal(sneaky.status, 400, `picking other teachers must be refused: ${JSON.stringify(sneaky.body)}`);
+  const r = await call('POST', '/teaching/courses', {
+    token: t.accessToken,
+    body: { fullname: `Cours test enseignant ${RUN}`, shortname: `ADM-${RUN.slice(0, 4)}t`, categoryId: cats.body[0].id },
+  });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.equal(r.body.warning, null);
+  assert.deepEqual(r.body.course.teachers, [s.teacher.name]);
+  const m = await call('GET', `/admin/courses/${r.body.course.moodleId}/members`, { token: s.admin });
+  assert.deepEqual(m.body.map((x) => [x.moodleUserId, x.role]), [[s.teacher.moodleUserId, 'TEACHER']]);
+  for (let i = 0; i < 30; i++) {
+    if ((await call('GET', '/courses', { token: t.accessToken })).body.some((c) => c.title === `Cours test enseignant ${RUN}`)) return;
+    await new Promise((res) => setTimeout(res, 1000));
+  }
+  throw new Error('the teacher does not see their new course after 30 s');
+});
+
 // Cleanup: delete the test courses this script creates (ADM-*), so the dev Moodle
 // doesn't fill up. Not a step: a failure here doesn't fail the run.
 try {

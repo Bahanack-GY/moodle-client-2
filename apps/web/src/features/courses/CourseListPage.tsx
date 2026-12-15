@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { UserRole, type MediaFileDto } from '@mc/types';
 import {
+  Add01Icon,
   ArrowUpRight01Icon,
   Book02Icon,
   Delete02Icon,
@@ -28,6 +29,7 @@ import { Button, buttonVariants } from '../../components/ui/button.tsx';
 import { useAuth } from '../../auth/AuthProvider.tsx';
 import { SelectField } from '../../components/ui/field.tsx';
 import { SearchInput } from './SearchInput.tsx';
+import { CreateCourseDialog } from '../admin/CreateCourseDialog.tsx';
 import { Icon } from '../../components/ui/icon.tsx';
 import { Panel, ProgressBar, Segmented, Skeleton } from '../../components/ui/misc.tsx';
 import { Menu, MenuContent, MenuItem, MenuTrigger, Tooltip } from '../../components/ui/overlay.tsx';
@@ -78,6 +80,24 @@ export function CourseListPage() {
       {t('registration.catalogue.open')}
     </Link>
   );
+  // ADR-012 (amended): the Superadmin creates courses in the admin console (and picks
+  // their teachers); a teacher creates their own course right here.
+  const [creating, setCreating] = useState(false);
+  const createCourseLink =
+    user?.role === UserRole.SUPERADMIN ? (
+      <Link to="/admin/courses?create=1" className={buttonVariants({ variant: 'primary' })}>
+        <Icon icon={Add01Icon} size={18} />
+        {t('dashboard.admin.createCourse')}
+      </Link>
+    ) : (
+      user?.role === UserRole.TEACHER && (
+        <Button onClick={() => setCreating(true)} disabled={!online} title={online ? undefined : t('courses.list.createOffline')}>
+          <Icon icon={Add01Icon} size={18} />
+          {t('dashboard.admin.createCourse')}
+        </Button>
+      )
+    );
+  const headerAction = catalogueLink || createCourseLink;
 
   const setView = (v: View) => {
     setViewState(v);
@@ -136,6 +156,7 @@ export function CourseListPage() {
   return (
     <>
       {sync.phase === 'offline' && <OfflineBanner savedAt={sync.lastSyncedAt} />}
+      {user?.role === UserRole.TEACHER && <CreateCourseDialog mode="teacher" open={creating} onOpenChange={setCreating} />}
 
       <div role="group" aria-label={t('courses.list.toolbar')} className="flex flex-wrap items-end gap-3">
         <SearchInput label={t('courses.list.filter')} value={q} onChange={setQ} className="w-full sm:w-72" />
@@ -171,7 +192,7 @@ export function CourseListPage() {
             { value: 'list', label: <span className="sr-only">{t('common.view.list')}</span>, icon: ListViewIcon, ariaLabel: t('common.view.list') },
           ]}
         />
-        {catalogueLink}
+        {headerAction}
       </div>
 
       {courses.isPending ? (
@@ -185,7 +206,7 @@ export function CourseListPage() {
         <ErrorPanel error={courses.error} onRetry={() => void courses.refetch()} />
       ) : all.length === 0 ? (
         <Panel>
-          <EmptyState icon={Book02Icon} title={t('courses.list.emptyTitle')} body={t('courses.list.empty')} action={catalogueLink || undefined} />
+          <EmptyState icon={Book02Icon} title={t('courses.list.emptyTitle')} body={t('courses.list.empty')} action={headerAction || undefined} />
         </Panel>
       ) : shown.length === 0 ? (
         <Panel>

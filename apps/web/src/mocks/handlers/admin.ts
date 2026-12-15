@@ -166,6 +166,40 @@ export const adminRoutes: MockRoute[] = [
 
   route('admin', 'get', '/admin/course-categories', ({ user }) => guard(user, false) ?? HttpResponse.json(adminState.categories)),
 
+  // ADR-012 (amended): a teacher creates their own course and is its teacher.
+  route('admin', 'get', '/teaching/course-categories', ({ user }) =>
+    [UserRole.TEACHER, UserRole.SUPERADMIN].includes(effectiveRole(user))
+      ? HttpResponse.json(adminState.categories)
+      : error(403, ApiErrorCode.FORBIDDEN, 'Insufficient role for this action'),
+  ),
+  route('admin', 'post', '/teaching/courses', async ({ user, request }) => {
+    if (![UserRole.TEACHER, UserRole.SUPERADMIN].includes(effectiveRole(user))) {
+      return error(403, ApiErrorCode.FORBIDDEN, 'Insufficient role for this action');
+    }
+    const b = await jsonBody<CreateCourseRequest>(request);
+    if (!b.fullname?.trim() || !b.shortname?.trim() || !adminState.categories.some((c) => c.id === b.categoryId)) {
+      return error(400, ApiErrorCode.VALIDATION_FAILED, 'Invalid course');
+    }
+    const shortname = b.shortname.trim();
+    if (adminState.courses.some((c) => c.shortname.toLowerCase() === shortname.toLowerCase())) {
+      return error(409, ApiErrorCode.CONFLICT, `Le nom abrégé « ${shortname} » est déjà utilisé par un autre cours`);
+    }
+    const course: AdminCourseDto = {
+      moodleId: Math.max(...adminState.courses.map((c) => c.moodleId)) + 1,
+      fullname: b.fullname.trim(),
+      shortname,
+      categoryId: b.categoryId!,
+      visible: true,
+      startDate: b.startDate ? new Date(b.startDate).toISOString() : new Date().toISOString(),
+    };
+    adminState.courses.push(course);
+    const me = adminState.users.find((u) => u.username === user.username);
+    adminState.members[course.moodleId] = me ? [memberOf(me.moodleUserId, 'TEACHER')!] : [];
+    auditLog(user.username, 'teacher.course.create', course.shortname);
+    const body: CreateCourseResponse = { course: withMembers(course), warning: null };
+    return HttpResponse.json(body, { status: 201 });
+  }),
+
   route('admin', 'get', '/admin/moodle-users', ({ user, request }) => {
     const denied = guard(user, false);
     if (denied) return denied;

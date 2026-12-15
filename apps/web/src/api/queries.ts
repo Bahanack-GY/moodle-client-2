@@ -40,6 +40,7 @@ export const qk = {
   adminAll: ['admin'] as const,
   authoringStatus: ['authoring', 'status'] as const,
   quizEditor: (moduleId: string) => ['authoring', 'quiz', moduleId] as const,
+  assignmentEditor: (moduleId: string) => ['authoring', 'assignment', moduleId] as const,
   // Self-registration (ADR-013).
   catalogue: ['registration', 'catalogue'] as const,
   myEnrolmentRequests: ['registration', 'requests', 'mine'] as const,
@@ -119,6 +120,9 @@ export const useAuthoringStatus = (enabled: boolean) =>
 /** A quiz as the editor sees it (settings + questions). Always from Moodle: online only. */
 export const useQuizEditor = (moduleId: string | null) =>
   useQuery({ queryKey: qk.quizEditor(moduleId ?? ''), queryFn: () => endpoints.authoring.quiz(moduleId!), enabled: !!moduleId, staleTime: 0, retry: false });
+/** An assignment's settings as the editor sees them (ADR-015). Always from Moodle: online only. */
+export const useAssignmentEditor = (moduleId: string | null) =>
+  useQuery({ queryKey: qk.assignmentEditor(moduleId ?? ''), queryFn: () => endpoints.authoring.assignment(moduleId!), enabled: !!moduleId, staleTime: 0, retry: false });
 
 /** ADR-013: the courses a student can ask to join (online only). */
 export const useCatalogue = (enabled = true) => useQuery({ queryKey: qk.catalogue, queryFn: endpoints.catalogue, enabled, staleTime: 30_000 });

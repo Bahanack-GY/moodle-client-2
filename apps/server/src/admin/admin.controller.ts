@@ -74,6 +74,27 @@ class SetServerTokenDto implements SetServerTokenRequest {
   @IsString() @Matches(/^[a-zA-Z0-9]{16,128}$/) token!: string;
 }
 
+class CreateOwnCourseDto implements CreateCourseRequest {
+  @IsString() @IsNotEmpty() @MaxLength(254) fullname!: string;
+  @IsString() @IsNotEmpty() @MaxLength(100) shortname!: string;
+  @IsInt() @Min(1) @Type(() => Number) categoryId!: number;
+  @IsOptional() @IsISO8601() startDate?: string;
+}
+
+/** A teacher creates their own course and becomes its teacher (ADR-012, amended 2026-12-15). */
+@Controller('teaching')
+@Roles(UserRole.TEACHER)
+export class TeachingController {
+  constructor(@Inject(AdminService) private readonly admin: AdminService) {}
+
+  @Get('course-categories') categories(): Promise<AdminCategoryDto[]> { return this.admin.categories(); }
+
+  @Post('courses')
+  createCourse(@CurrentUser() actor: AuthUser, @Body() dto: CreateOwnCourseDto): Promise<CreateCourseResponse> {
+    return this.admin.createOwnCourse(actor, dto);
+  }
+}
+
 /** Administration console (M2). Every route requires at least ADMIN; actions require SUPERADMIN (S8). */
 @Controller('admin')
 @Roles(UserRole.ADMIN)

@@ -12,7 +12,7 @@ import { CourseImportController } from './courses/course-import.controller.ts';
 import { MoodleMirrorService } from './mirror/moodle-mirror.service.ts';
 import { MirrorFreshnessInterceptor } from './mirror/mirror-freshness.interceptor.ts';
 import { SyncController } from './sync/sync.controller.ts';
-import { AdminController, PublicConfigController } from './admin/admin.controller.ts';
+import { AdminController, PublicConfigController, TeachingController } from './admin/admin.controller.ts';
 import { AdminService } from './admin/admin.service.ts';
 import { RealtimeModule } from './realtime/realtime.module.ts';
 import { CallsModule } from './calls/calls.module.ts';
@@ -55,7 +55,7 @@ import { RegistrationService } from './registration/registration.service.ts';
     }),
   ],
   controllers: [
-    CourseImportController, SyncController, AdminController, PublicConfigController, AuthoringController,
+    CourseImportController, SyncController, AdminController, PublicConfigController, TeachingController, AuthoringController,
     RegistrationController, EnrolmentRequestsController, EnrolmentWindowsController, TeacherApplicationsController,
   ],
   providers: [

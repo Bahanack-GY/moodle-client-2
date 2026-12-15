@@ -39,6 +39,8 @@ const en: Messages<typeof fr> = {
     cutoff: 'Submissions accepted until {{date}} at {{time}}',
   },
   teacher: {
+    create: 'Create an assignment',
+    createIn: 'In which course?',
     subtitle_one: '{{count}} submission to grade',
     subtitle_other: '{{count}} submissions to grade',
     subtitleNone: 'No submissions waiting to be graded.',
@@ -52,6 +54,7 @@ const en: Messages<typeof fr> = {
     listLabel: 'Assignments in your courses',
   },
   detail: {
+    edit: 'Edit assignment',
     breadcrumb: 'Breadcrumb',
     back: 'Back to assignments',
     instructions: 'Instructions',

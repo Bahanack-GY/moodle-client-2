@@ -169,29 +169,31 @@ function NameDialog({
 // ---------------------------------------------------------------------------
 // Add content to a section
 // ---------------------------------------------------------------------------
-type Kind = 'page' | 'file' | 'url' | 'label' | 'quiz';
+type Kind = 'page' | 'file' | 'url' | 'label' | 'quiz' | 'assign';
 const KINDS: { kind: Kind; icon: IconSvg }[] = [
   { kind: 'page', icon: moduleIcon('page') },
   { kind: 'file', icon: moduleIcon('resource') },
   { kind: 'url', icon: moduleIcon('url') },
   { kind: 'label', icon: moduleIcon('label') },
   { kind: 'quiz', icon: Quiz01Icon },
+  { kind: 'assign', icon: moduleIcon('assign') },
 ];
 
 export function AddContentButton({ courseId, section, sectionName, block }: { courseId: string; section: SectionDto; sectionName: string; block: string | null }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const [kind, setKind] = useState<Exclude<Kind, 'quiz'> | null>(null);
+  const [kind, setKind] = useState<Exclude<Kind, 'quiz' | 'assign'> | null>(null);
 
   const close = () => {
     setOpen(false);
     setKind(null);
   };
   const choose = (k: Kind) => {
-    if (k === 'quiz') {
+    if (k === 'quiz' || k === 'assign') {
+      // Both have their own editor page.
       setOpen(false);
-      void navigate(`/courses/${encodeURIComponent(courseId)}/quizzes/new?section=${encodeURIComponent(section.id)}`);
+      void navigate(`/courses/${encodeURIComponent(courseId)}/${k === 'quiz' ? 'quizzes' : 'assignments'}/new?section=${encodeURIComponent(section.id)}`);
     } else setKind(k);
   };
 
@@ -506,6 +508,11 @@ export function ModuleActions({ courseId, module, title, block }: { courseId: st
         {module.modType === 'quiz' && (
           <MenuItem icon={PencilEdit02Icon} onSelect={() => void navigate(`/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(module.id)}/edit`)}>
             {t('authoring.module.editQuiz')}
+          </MenuItem>
+        )}
+        {module.modType === 'assign' && (
+          <MenuItem icon={PencilEdit02Icon} onSelect={() => void navigate(`/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(module.id)}/edit`)}>
+            {t('authoring.module.editAssign')}
           </MenuItem>
         )}
         {renamable && (

@@ -21,12 +21,18 @@ export function useAuthoringBlock(canEdit: boolean): string | null {
 /** After a change: the course (and what hangs off it) and, on the desktop, the sync state. */
 export function useAfterAuthoring() {
   const qc = useQueryClient();
-  return (courseId: string) =>
-    Promise.all([
+  return (courseId: string) => {
+    // Assignments (ADR-015): the lists, the grading queue and the due dates in the
+    // calendar refresh in the background (the caller doesn't wait for them).
+    void qc.invalidateQueries({ queryKey: qk.assignmentsAll });
+    void qc.invalidateQueries({ queryKey: qk.gradingAll });
+    void qc.invalidateQueries({ queryKey: qk.eventsAll });
+    return Promise.all([
       qc.invalidateQueries({ queryKey: qk.course(courseId) }),
       qc.invalidateQueries({ queryKey: qk.courses, exact: true }),
       qc.invalidateQueries({ queryKey: qk.filesAll }),
       qc.invalidateQueries({ queryKey: qk.quizzesAll }),
       getRuntime().client === 'desktop' ? qc.invalidateQueries({ queryKey: qk.sync }) : Promise.resolve(),
     ]);
+  };
 }

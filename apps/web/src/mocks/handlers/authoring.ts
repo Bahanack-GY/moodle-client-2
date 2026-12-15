@@ -5,15 +5,21 @@
  *   POST   /authoring/courses/:id/contents      POST /authoring/courses/:id/files (multipart)
  *   PATCH  /authoring/modules/:id               DELETE /authoring/modules/:id
  *   POST   /authoring/courses/:id/quizzes       GET/PUT /authoring/quizzes/:moduleId
+ *   POST   /authoring/courses/:id/assignments   GET/PUT /authoring/assignments/:moduleId (ADR-015)
  * Teachers of the course (and admins) only; offline desktop -> CENTRAL_UNREACHABLE.
  */
 import {
   ApiErrorCode,
   UserRole,
+  assignmentIssues,
   escapeHtml,
+  htmlToPlain,
   plainToHtml,
   quizDraftProblems,
   quizIssues,
+  type AssignmentDraftDto,
+  type AssignmentEditorDto,
+  type CreateAssignmentRequest,
   type CreateContentRequest,
   type CreateQuizRequest,
   type ModuleDto,
@@ -26,7 +32,7 @@ import { error, HttpResponse, isLocalTier, jsonBody, route, type MockRoute } fro
 import { TEACHER_COURSE_IDS, type MockUser } from '../data/seed.ts';
 import { multichoiceHtml, trueFalseHtml, type MockQuiz } from '../data/quizzes.ts';
 import { findMockQuizByName, mockQuizAttempted, removeMockQuiz, upsertMockQuiz } from './quizzes.ts';
-import type { CourseDetail } from '../../api/types.ts';
+import type { AssignmentView, CourseDetail } from '../../api/types.ts';
 
 export function canEditCourse(user: MockUser, courseId: string): boolean {
   if (user.role === UserRole.ADMIN || user.role === UserRole.SUPERADMIN) return true;
@@ -139,6 +145,43 @@ function editorCopy(moduleId: string, course: CourseDetail, module: ModuleDto): 
   };
   s.quizzes.set(moduleId, copy);
   return copy;
+}
+
+// ---------------------------------------------------------------- assignments (ADR-015)
+
+/** The assignment row behind an 'assign' module: by module id (created here), else by name (seed). */
+function assignmentOf(course: CourseDetail, module: ModuleDto): AssignmentView | undefined {
+  return db.assignments.find((a) => a.moduleId === module.id) ?? db.assignments.find((a) => a.courseId === course.id && a.name === module.name);
+}
+
+function assignmentEditor(module: ModuleDto, a: AssignmentView): AssignmentEditorDto {
+  return {
+    moduleId: module.id, assignmentId: a.id, name: a.name, intro: htmlToPlain(a.intro ?? ''),
+    allowSubmissionsFromDate: a.allowSubmissionsFromDate, dueDate: a.dueDate, cutoffDate: a.cutoffDate, gradingDueDate: null,
+    maxGrade: a.maxGrade, onlineText: a.requiresText, fileSubmissions: a.requiresFile, maxFiles: a.maxFiles,
+    maxFileBytes: a.maxFileBytes ?? 0, visible: module.visible, hasSubmissions: !!a.submission && a.submission.state !== 'DRAFT',
+  };
+}
+
+/** Draft -> the fields the student / grading views read. */
+function assignmentFields(d: AssignmentDraftDto): Partial<AssignmentView> {
+  return {
+    name: d.name.trim(), intro: d.intro.trim() ? plainToHtml(d.intro) : null, allowSubmissionsFromDate: d.allowSubmissionsFromDate,
+    dueDate: d.dueDate, cutoffDate: d.cutoffDate, maxGrade: d.maxGrade, requiresText: d.onlineText, requiresFile: d.fileSubmissions,
+    maxFiles: d.fileSubmissions ? d.maxFiles : 0, maxFileBytes: d.maxFileBytes || undefined,
+  };
+}
+
+/** The due date in the calendar follows the assignment. */
+function syncDueEvent(a: AssignmentView) {
+  db.events = db.events.filter((e) => e.id !== `ev-${a.id}`);
+  if (a.dueDate) {
+    db.events.push({
+      id: `ev-${a.id}`, name: a.name, eventType: 'due', timeStart: a.dueDate, timeDuration: 0, courseId: a.courseId,
+      description: `<p>Date limite de remise du devoir « ${escapeHtml(a.name)} ».</p>`, editable: false, sync: 'synced',
+      courseShortName: a.courseShortName ?? null, assignmentId: a.id,
+    });
+  }
 }
 
 function validation(details: string[]) {
@@ -254,6 +297,14 @@ export const authoringRoutes: MockRoute[] = [
       const quiz = findMockQuizByName(found.course.id, found.module.name);
       if (quiz) removeMockQuiz(quiz.id);
     }
+    if (found.module.modType === 'assign') {
+      const a = assignmentOf(found.course, found.module);
+      if (a) {
+        db.assignments = db.assignments.filter((x) => x !== a);
+        db.grading = db.grading.filter((g) => g.assignmentId !== a.id);
+        db.events = db.events.filter((e) => e.id !== `ev-${a.id}`);
+      }
+    }
     found.section.modules = found.section.modules.filter((m) => m.id !== params.id);
     return ok(found.course.id, found.module.serverId ?? 0);
   }),
@@ -302,6 +353,54 @@ export const authoringRoutes: MockRoute[] = [
     found.module.name = next.name.trim();
     found.module.visible = next.visible;
     upsertMockQuiz(toMockQuiz(copy.quizId, found.course, next));
+    return ok(found.course.id, found.module.serverId ?? 0);
+  }),
+
+  route<{ id: string }>('authoring', 'post', '/authoring/courses/:id/assignments', async ({ params, request, user }) => {
+    const denied = guard(user, request, params.id);
+    if (denied) return denied;
+    const b = (await jsonBody<CreateAssignmentRequest>(request)) as CreateAssignmentRequest;
+    const found = b.sectionId ? findSection(b.sectionId) : null;
+    if (!found || found.course.id !== params.id) return error(404, ApiErrorCode.NOT_FOUND, 'Section not found');
+    const problems = assignmentIssues(b);
+    if (problems.length) return validation(problems);
+    const m = newModule({ name: b.name.trim(), modType: 'assign', visible: b.visible });
+    found.section.modules.push(m);
+    const a: AssignmentView = {
+      id: `a-new-${m.serverId}`, serverId: m.serverId, moduleId: m.id, courseId: found.course.id, courseTitle: found.course.title,
+      courseShortName: found.course.shortName ?? undefined, intro: null, allowSubmissionsFromDate: null, dueDate: null, cutoffDate: null,
+      requiresText: true, requiresFile: false, maxFiles: 0, maxGrade: 20, submission: null, attachments: [], name: b.name,
+      ...assignmentFields(b),
+    };
+    db.assignments.push(a);
+    syncDueEvent(a);
+    return ok(params.id, m.serverId!, 201);
+  }),
+
+  route<{ id: string }>('authoring', 'get', '/authoring/assignments/:id', ({ params, request, user }) => {
+    const found = findModule(params.id);
+    if (!found || found.module.modType !== 'assign') return error(404, ApiErrorCode.NOT_FOUND, 'Assignment not found');
+    const denied = guard(user, request, found.course.id);
+    if (denied) return denied;
+    const a = assignmentOf(found.course, found.module);
+    if (!a) return error(404, ApiErrorCode.NOT_FOUND, 'Assignment not found');
+    return HttpResponse.json(assignmentEditor(found.module, a));
+  }),
+
+  route<{ id: string }>('authoring', 'put', '/authoring/assignments/:id', async ({ params, request, user }) => {
+    const found = findModule(params.id);
+    if (!found || found.module.modType !== 'assign') return error(404, ApiErrorCode.NOT_FOUND, 'Assignment not found');
+    const denied = guard(user, request, found.course.id);
+    if (denied) return denied;
+    const a = assignmentOf(found.course, found.module);
+    if (!a) return error(404, ApiErrorCode.NOT_FOUND, 'Assignment not found');
+    const d = (await jsonBody<AssignmentDraftDto>(request)) as AssignmentDraftDto;
+    const problems = assignmentIssues(d);
+    if (problems.length) return validation(problems);
+    Object.assign(a, assignmentFields(d), { moduleId: found.module.id });
+    found.module.name = a.name;
+    found.module.visible = d.visible;
+    syncDueEvent(a);
     return ok(found.course.id, found.module.serverId ?? 0);
   }),
 ];

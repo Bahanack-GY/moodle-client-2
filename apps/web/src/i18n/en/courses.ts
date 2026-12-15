@@ -15,6 +15,7 @@ const en: Messages<typeof fr> = {
     progress: 'Progress in {{name}}',
   },
   list: {
+    createOffline: 'Creating a course needs a connection.',
     subtitle_one: '{{count}} course',
     subtitle_other: '{{count}} courses',
     toolbar: 'Course filters',

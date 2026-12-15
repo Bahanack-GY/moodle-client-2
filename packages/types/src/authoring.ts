@@ -14,6 +14,10 @@
  *   POST   /authoring/courses/:courseId/quizzes     CreateQuizRequest -> AuthoringResultDto
  *   GET    /authoring/quizzes/:moduleId             -> QuizEditorDto
  *   PUT    /authoring/quizzes/:moduleId             QuizDraftDto -> AuthoringResultDto
+ *   POST   /authoring/courses/:courseId/assignments CreateAssignmentRequest -> AuthoringResultDto (ADR-015)
+ *   GET    /authoring/assignments/:moduleId         -> AssignmentEditorDto
+ *   PUT    /authoring/assignments/:moduleId         AssignmentDraftDto -> AuthoringResultDto
+ *   (an assignment is deleted like any content: DELETE /authoring/modules/:moduleId)
  *
  * TEACHER / ADMIN only, and only in courses where the caller teaches (403 otherwise).
  * Everything here is framework-free so the server and the web UI validate alike.
@@ -196,6 +200,74 @@ export function answerFractions(q: QuizQuestionDraft): number[] {
 
 function round7(n: number): number {
   return Math.round(n * 1e7) / 1e7;
+}
+
+// ---------------------------------------------------------------------------
+// Assignments (ADR-015): mod_assign with online text and / or file submissions
+// ---------------------------------------------------------------------------
+
+export interface AssignmentDraftDto {
+  name: string;
+  /** Instructions, plain text (paragraphs kept). */
+  intro: string;
+  /** Submissions open; null = right away. */
+  allowSubmissionsFromDate: string | null;
+  /** Required. */
+  dueDate: string | null;
+  /** Late submissions accepted until then; null = until the due date is past, without limit. */
+  cutoffDate: string | null;
+  /** "Remind me to grade by"; null = none. */
+  gradingDueDate: string | null;
+  /** Points (the grade is out of this). */
+  maxGrade: number;
+  onlineText: boolean;
+  fileSubmissions: boolean;
+  /** With file submissions: at most this many files. */
+  maxFiles: number;
+  /** With file submissions: per file; 0 = the course's limit. */
+  maxFileBytes: number;
+  visible: boolean;
+}
+
+export interface CreateAssignmentRequest extends AssignmentDraftDto {
+  sectionId: string;
+}
+
+export interface AssignmentEditorDto extends AssignmentDraftDto {
+  moduleId: string;
+  /** Our assignment row (the student / grading view), when mirrored. */
+  assignmentId: string | null;
+  /** Students have already submitted: changing the submission types affects them. */
+  hasSubmissions: boolean;
+}
+
+export const ASSIGNMENT_LIMITS = { maxName: 255, maxIntro: 20_000, maxGrade: 100, maxFiles: 20, maxFileBytes: 100 * 1024 * 1024 } as const;
+/** The per-file size limits offered (0 = the course's limit). */
+export const ASSIGNMENT_FILE_SIZES: readonly number[] = [0, 1, 2, 5, 10, 20, 50, 100].map((mb) => mb * 1024 * 1024);
+
+export type AssignmentIssue = 'name' | 'intro' | 'dueDate' | 'dates' | 'cutoffDate' | 'gradingDueDate' | 'maxGrade' | 'submissionTypes' | 'maxFiles' | 'maxFileBytes';
+
+/** Problems of an assignment draft, as stable codes (the UI translates them; the server sends them as details). */
+export function assignmentIssues(d: AssignmentDraftDto): AssignmentIssue[] {
+  const out: AssignmentIssue[] = [];
+  if (!d.name?.trim() || d.name.length > ASSIGNMENT_LIMITS.maxName) out.push('name');
+  if ((d.intro ?? '').length > ASSIGNMENT_LIMITS.maxIntro) out.push('intro');
+  const t = (iso: string | null) => (iso ? Date.parse(iso) : null);
+  const open = t(d.allowSubmissionsFromDate);
+  const due = t(d.dueDate);
+  const cutoff = t(d.cutoffDate);
+  const grading = t(d.gradingDueDate);
+  if (due === null || Number.isNaN(due)) out.push('dueDate');
+  else if (open !== null && (Number.isNaN(open) || due <= open)) out.push('dates');
+  if (cutoff !== null && (Number.isNaN(cutoff) || (due !== null && cutoff < due) || (open !== null && cutoff < open))) out.push('cutoffDate');
+  if (grading !== null && (Number.isNaN(grading) || (due !== null && grading < due) || (open !== null && grading < open))) out.push('gradingDueDate');
+  if (!Number.isFinite(d.maxGrade) || d.maxGrade <= 0 || d.maxGrade > ASSIGNMENT_LIMITS.maxGrade) out.push('maxGrade');
+  if (!d.onlineText && !d.fileSubmissions) out.push('submissionTypes');
+  if (d.fileSubmissions) {
+    if (!Number.isInteger(d.maxFiles) || d.maxFiles < 1 || d.maxFiles > ASSIGNMENT_LIMITS.maxFiles) out.push('maxFiles');
+    if (!Number.isInteger(d.maxFileBytes) || d.maxFileBytes < 0 || d.maxFileBytes > ASSIGNMENT_LIMITS.maxFileBytes) out.push('maxFileBytes');
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------

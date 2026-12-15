@@ -70,4 +70,14 @@ $functions = [
         'description' => 'Read a quiz\'s settings and questions for editing.',
         'capabilities' => 'mod/quiz:manage',
     ],
+    'local_mcauthoring_save_assign' => [
+        'classname' => $api, 'methodname' => 'save_assign', 'type' => 'write', 'services' => $mobile,
+        'description' => 'Create or update an assignment (online text and / or file submissions).',
+        'capabilities' => 'moodle/course:manageactivities, mod/assign:addinstance',
+    ],
+    'local_mcauthoring_get_assign' => [
+        'classname' => $api, 'methodname' => 'get_assign', 'type' => 'read', 'services' => $mobile,
+        'description' => 'Read an assignment\'s settings for editing.',
+        'capabilities' => 'moodle/course:manageactivities',
+    ],
 ];

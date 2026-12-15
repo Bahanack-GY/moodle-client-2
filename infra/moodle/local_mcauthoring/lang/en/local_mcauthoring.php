@@ -30,3 +30,9 @@ $string['quizhasattempts'] = 'Students have already attempted this quiz: its que
 $string['unsupportedmodule'] = 'This kind of content cannot be created here: {$a}';
 $string['invalidquestion'] = 'Invalid question {$a}';
 $string['cannotdeletesection0'] = 'The general section cannot be deleted';
+
+$string['invalidassignname'] = 'The assignment needs a name';
+$string['nosubmissiontype'] = 'Choose at least one way to submit: online text or files';
+$string['invalidassigndates'] = 'The dates are not in order: opening, then due date, then cut-off date and grading due date';
+$string['invalidassigngrade'] = 'The maximum grade must be between 0 and {$a}';
+$string['invalidmaxfiles'] = 'The number of files must be between 1 and {$a}';

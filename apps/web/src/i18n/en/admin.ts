@@ -148,6 +148,8 @@ const en: Messages<typeof fr> = {
     created: 'Course “{{name}}” created',
     createdTitle: 'Course created',
     warningTitle: 'The teachers could not be added',
+    teacherDescription: 'The course is created in Moodle and you are its teacher. Students can ask to join it.',
+    youTeach: 'You will be this course’s teacher. You can then add content, assignments and quizzes to it.',
   },
   members: {
     moodleId: 'Moodle id {{id}}',

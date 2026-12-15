@@ -25,7 +25,7 @@
     "stack:up": "docker compose up -d",
     "stack:down": "docker compose down",
     "e2e:ui": "pnpm --filter @mc/web test:e2e:real",
-    "e2e": "node scripts/e2e/phase1.mjs && node scripts/e2e/phase3-central.mjs && node scripts/e2e/phase3-desktop.mjs && node scripts/e2e/phase4.mjs && node scripts/e2e/grading.mjs && node scripts/e2e/files.mjs && node scripts/e2e/realtime.mjs && node scripts/e2e/calls.mjs && node scripts/e2e/quizzes.mjs && node scripts/e2e/authoring.mjs && node scripts/e2e/admin-courses.mjs && node scripts/e2e/registration.mjs && node scripts/e2e/enrolment-windows.mjs"
+    "e2e": "node scripts/e2e/phase1.mjs && node scripts/e2e/phase3-central.mjs && node scripts/e2e/phase3-desktop.mjs && node scripts/e2e/phase4.mjs && node scripts/e2e/grading.mjs && node scripts/e2e/files.mjs && node scripts/e2e/realtime.mjs && node scripts/e2e/calls.mjs && node scripts/e2e/quizzes.mjs && node scripts/e2e/authoring.mjs && node scripts/e2e/assignments.mjs && node scripts/e2e/admin-courses.mjs && node scripts/e2e/registration.mjs && node scripts/e2e/enrolment-windows.mjs"
   },
   "devDependencies": {
     "@livekit/rtc-node": "1.2.4",

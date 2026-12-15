@@ -30,3 +30,9 @@ $string['quizhasattempts'] = 'Des étudiants ont déjà fait ce quiz : ses quest
 $string['unsupportedmodule'] = 'Ce type de contenu ne peut pas être créé ici : {$a}';
 $string['invalidquestion'] = 'Question {$a} invalide';
 $string['cannotdeletesection0'] = 'La section générale ne peut pas être supprimée';
+
+$string['invalidassignname'] = 'Le devoir doit avoir un nom';
+$string['nosubmissiontype'] = 'Choisissez au moins un mode de remise : texte en ligne ou fichiers';
+$string['invalidassigndates'] = 'Les dates ne sont pas dans l’ordre : ouverture, puis date de remise, puis date limite et date de correction';
+$string['invalidassigngrade'] = 'La note maximale doit être comprise entre 0 et {$a}';
+$string['invalidmaxfiles'] = 'Le nombre de fichiers doit être compris entre 1 et {$a}';

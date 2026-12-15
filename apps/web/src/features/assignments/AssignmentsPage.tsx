@@ -3,22 +3,26 @@
  * due date); teacher: "À corriger" (assignments with submission counts).
  */
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import {
+  Add01Icon,
   ArrowRight01Icon,
   AssignmentsIcon,
+  Book02Icon,
   Clock01Icon,
   TaskDone01Icon,
   TaskEdit01Icon,
 } from '@hugeicons/core-free-icons';
 import type { AssignmentView, SubmissionStatus } from '../../api/types.ts';
-import { useAssignments } from '../../api/queries.ts';
+import { useAssignments, useCourses } from '../../api/queries.ts';
 import { useAuth } from '../../auth/AuthProvider.tsx';
 import { useSync } from '../../sync/SyncProvider.tsx';
 import { usePageTitle } from '../../components/shell/page-title.tsx';
 import { StatusChip } from '../../components/status-chip.tsx';
+import { Button } from '../../components/ui/button.tsx';
 import { Icon } from '../../components/ui/icon.tsx';
+import { Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from '../../components/ui/overlay.tsx';
 import { Chip, Panel, Segmented, Skeleton } from '../../components/ui/misc.tsx';
 import { EmptyState, ErrorPanel, LoadingHint, OfflineBanner } from '../../components/ui/states.tsx';
 import { assignmentStatus, isOpenStatus } from '../../lib/domain.ts';
@@ -130,6 +134,44 @@ function StudentList() {
   );
 }
 
+/**
+ * Teachers write assignments (ADR-015): straight to the editor when there is
+ * one course, otherwise a menu asks which one (same as "Créer un quiz").
+ */
+function CreateAssignmentButton() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const courses = useCourses().data ?? [];
+  if (courses.length === 0) return null;
+  const create = (courseId: string) => void navigate(`/courses/${encodeURIComponent(courseId)}/assignments/new?from=assignments`);
+  if (courses.length === 1) {
+    return (
+      <Button onClick={() => create(courses[0]!.id)} className="self-start sm:self-end">
+        <Icon icon={Add01Icon} />
+        {t('assignments.teacher.create')}
+      </Button>
+    );
+  }
+  return (
+    <Menu>
+      <MenuTrigger asChild>
+        <Button className="self-start sm:self-end">
+          <Icon icon={Add01Icon} />
+          {t('assignments.teacher.create')}
+        </Button>
+      </MenuTrigger>
+      <MenuContent align="end">
+        <MenuLabel>{t('assignments.teacher.createIn')}</MenuLabel>
+        {courses.map((c) => (
+          <MenuItem key={c.id} icon={Book02Icon} onSelect={() => create(c.id)}>
+            {c.title}
+          </MenuItem>
+        ))}
+      </MenuContent>
+    </Menu>
+  );
+}
+
 function TeacherList() {
   const { t } = useTranslation();
   const q = useAssignments();
@@ -146,6 +188,7 @@ function TeacherList() {
   return (
     <>
       {state.phase === 'offline' && <OfflineBanner savedAt={state.lastSyncedAt} />}
+      <CreateAssignmentButton />
       <Panel aria-label={t('assignments.teacher.listLabel')}>
         {q.isPending ? (
           <ListSkeleton />

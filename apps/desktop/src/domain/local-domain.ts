@@ -239,6 +239,14 @@ function moodleFilesOf(json: string | null | undefined): SubmissionDto['files'] 
   }
 }
 
+/** Moodle assign id -> the local id of its course module (the teacher's edit link, ADR-015). */
+async function moduleIds(db: UserClient, rows: { serverId: number | null }[]): Promise<Map<number, string>> {
+  const ids = rows.map((r) => r.serverId).filter((id): id is number => id !== null);
+  if (!ids.length) return new Map();
+  const modules = await db.module.findMany({ where: { modType: 'assign', instance: { in: ids } }, select: { id: true, instance: true } });
+  return new Map(modules.map((m) => [m.instance!, m.id]));
+}
+
 function assignmentDto(a: {
   id: string; serverId: number | null; courseId: string; name: string; intro: string | null; allowSubmissionsFromDate: Date | null;
   dueDate: Date | null; cutoffDate: Date | null; requiresText: boolean; requiresFile: boolean; maxFiles: number; maxGrade: number;

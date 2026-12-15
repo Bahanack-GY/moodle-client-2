@@ -38,6 +38,8 @@ export default {
     cutoff: 'Remise acceptée jusqu’au {{date}} à {{time}}',
   },
   teacher: {
+    create: 'Créer un devoir',
+    createIn: 'Dans quel cours ?',
     subtitle_one: '{{count}} copie à corriger',
     subtitle_other: '{{count}} copies à corriger',
     subtitleNone: 'Aucune copie en attente de correction.',
@@ -51,6 +53,7 @@ export default {
     listLabel: 'Devoirs de vos cours',
   },
   detail: {
+    edit: 'Modifier le devoir',
     breadcrumb: 'Fil d’Ariane',
     back: 'Retour aux devoirs',
     instructions: 'Consignes',

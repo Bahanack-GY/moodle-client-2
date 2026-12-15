@@ -354,6 +354,8 @@ export interface AssignmentDto {
   requiresFile: boolean;
   maxFiles: number;
   maxGrade: number;
+  /** The course module (teacher authoring: GET /authoring/assignments/:moduleId, ADR-015). Absent when unknown. */
+  moduleId?: string | null;
   /** The current user's own submission (students). */
   submission: SubmissionDto | null;
 }

@@ -37,6 +37,7 @@ function PublicOnly() {
 // Every screen is code-split (round 3): the entry chunk is the shell + vendors.
 const adminPage = () => import('../features/admin/AdminPage.tsx').then((m) => ({ Component: m.AdminPage }));
 const quizEditorPage = () => import('../features/authoring/QuizEditorPage.tsx').then((m) => ({ Component: m.QuizEditorPage }));
+const assignmentEditorPage = () => import('../features/authoring/AssignmentEditorPage.tsx').then((m) => ({ Component: m.AssignmentEditorPage }));
 const messagesPage = () => import('../features/messages/MessagesPage.tsx').then((m) => ({ Component: m.MessagesPage }));
 // Self-registration (ADR-013): public sign-up pages, one chunk.
 const registerPages = () => import('../features/registration/RegisterPages.tsx');
@@ -76,6 +77,9 @@ export const routes: RouteObject[] = [
           { path: '/quizzes/:quizId', lazy: () => import('../features/quizzes/QuizPage.tsx').then((m) => ({ Component: m.QuizPage })) },
           { path: '/courses/:courseId/quizzes/new', lazy: quizEditorPage },
           { path: '/courses/:courseId/quizzes/:moduleId/edit', lazy: quizEditorPage },
+          // Assignments (ADR-015); /assignments/:id stays the student / grading view.
+          { path: '/courses/:courseId/assignments/new', lazy: assignmentEditorPage },
+          { path: '/courses/:courseId/assignments/:moduleId/edit', lazy: assignmentEditorPage },
           // ADR-014: enrolment requests across courses (teachers, ADMIN, SUPERADMIN).
           { path: '/demandes', lazy: () => import('../features/registration/DemandesPage.tsx').then((m) => ({ Component: m.DemandesPage })) },
           { path: '/admin', lazy: adminPage },

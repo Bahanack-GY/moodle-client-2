@@ -50,7 +50,7 @@ export class LocalRegistrationController {
     await this.relay(req, res, '', { form: toForm(req.body, req.files ?? []) });
   }
 
-  @All(['catalogue/*path', 'enrolment-requests', 'enrolment-requests/*path', 'enrolment-windows', 'enrolment-windows/*path'])
+  @All(['teaching/*path', 'catalogue/*path', 'enrolment-requests', 'enrolment-requests/*path', 'enrolment-windows', 'enrolment-windows/*path'])
   async signedIn(@CurrentUser() user: AuthUser, @Req() req: RelayRequest, @Res() res: RelayResponse): Promise<void> {
     let token: string;
     try {

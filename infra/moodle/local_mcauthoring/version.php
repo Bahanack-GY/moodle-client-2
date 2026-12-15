@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * Moodle Client authoring web services (teachers add course content and quizzes).
+ * Moodle Client authoring web services (teachers add course content, quizzes and assignments).
  *
  * @package    local_mcauthoring
  * @copyright  2026 ENSPY Groupe 7
@@ -25,8 +25,8 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_mcauthoring';
-$plugin->version   = 2026121401;
+$plugin->version   = 2026121500;
 // Course format actions (\core_courseformat\formatactions) need Moodle 4.4+. Tested on 5.3.
 $plugin->requires  = 2024042200;
 $plugin->maturity  = MATURITY_STABLE;
-$plugin->release   = '1.0.0';
+$plugin->release   = '1.1.0';

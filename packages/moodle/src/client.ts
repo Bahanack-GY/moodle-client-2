@@ -79,6 +79,24 @@ export interface MoodleQuizDefinition {
   }[];
 }
 
+/** An assignment as local_mcauthoring_save_assign takes it and local_mcauthoring_get_assign returns it (ADR-015). */
+export interface MoodleAssignDefinition {
+  name: string;
+  /** HTML */
+  intro: string;
+  visible: boolean;
+  allowsubmissionsfromdate: number;
+  duedate: number;
+  cutoffdate: number;
+  gradingduedate: number;
+  grade: number;
+  onlinetext: boolean;
+  file: boolean;
+  maxfiles: number;
+  /** 0 = the course limit */
+  maxbytes: number;
+}
+
 export class MoodleClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
@@ -326,6 +344,14 @@ export class MoodleClient {
 
   authoringGetQuiz(token: string, cmid: number) {
     return this.call<MoodleQuizDefinition & { cmid: number; quizid: number; hasattempts: boolean }>('local_mcauthoring_get_quiz', { cmid }, token);
+  }
+
+  authoringSaveAssign(token: string, a: MoodleAssignDefinition & { courseid: number; section?: number; cmid?: number }) {
+    return this.call<{ cmid: number; assignid: number }>('local_mcauthoring_save_assign', { ...a }, token);
+  }
+
+  authoringGetAssign(token: string, cmid: number) {
+    return this.call<MoodleAssignDefinition & { cmid: number; assignid: number; section: number; hassubmissions: boolean }>('local_mcauthoring_get_assign', { cmid }, token);
   }
 
   getEnrolledUsers(token: string, courseId: number) {

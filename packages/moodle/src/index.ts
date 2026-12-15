@@ -9,7 +9,7 @@
  * sync cursor source), and set no request timeout. This client is ~150 lines;
  * keep it thin and only add typed helpers for functions we actually call.
  */
-export { MoodleClient, MOODLE_WS, type MoodleClientOptions, type MoodleCallResult, type MoodleQuizDefinition } from './client.ts';
+export { MoodleClient, MOODLE_WS, type MoodleClientOptions, type MoodleCallResult, type MoodleQuizDefinition, type MoodleAssignDefinition } from './client.ts';
 export { MoodleApiError, MoodleUnreachableError } from './errors.ts';
 export { flattenParams } from './params.ts';
 export { detectRole, TEACHER_ROLE_SHORTNAMES } from './roles.ts';

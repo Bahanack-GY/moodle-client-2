@@ -224,8 +224,18 @@ export class AdminService {
     return { user: toAdminUser(user, 0), warning };
   }
 
+  /**
+   * A teacher creates their own course (ADR-012, amended): same Moodle calls as the
+   * Superadmin, and the teacher is its teacher. Picking other teachers stays an admin action.
+   */
+  async createOwnCourse(actor: AuthUser, req: CreateCourseRequest): Promise<CreateCourseResponse> {
+    if (!actor.moodleUserId) throw new BadRequestException('This account has no Moodle user');
+    // enrol() marks the teacher's mirror stale, so the course shows up on their next request (ADR-008).
+    return this.createCourse(actor, { ...req, teacherMoodleUserIds: [actor.moodleUserId] }, 'teacher.course.create');
+  }
+
   /** Create a Moodle course, then (optionally) assign its teachers. */
-  async createCourse(actor: AuthUser, req: CreateCourseRequest): Promise<CreateCourseResponse> {
+  async createCourse(actor: AuthUser, req: CreateCourseRequest, auditAction = 'admin.course.create'): Promise<CreateCourseResponse> {
     const token = await this.serverToken();
     const start = req.startDate ? new Date(req.startDate) : new Date();
     let created: { id: number; shortname: string };
@@ -238,7 +248,7 @@ export class AdminService {
       if (err instanceof MoodleApiError && /short ?name/i.test(err.message)) throw new ConflictException('This short name is already used by another course');
       throw this.moodleError(err);
     }
-    await this.audit_(actor, 'admin.course.create', created.shortname, { moodleId: created.id });
+    await this.audit_(actor, auditAction, created.shortname, { moodleId: created.id });
 
     let warning: string | null = null;
     let teachers: string[] = [];

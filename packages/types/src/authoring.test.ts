@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
   answerFractions,
+  assignmentIssues,
+  type AssignmentDraftDto,
   htmlToPlain,
   parseDecimal,
   plainToHtml,
@@ -82,5 +84,36 @@ describe('text helpers', () => {
     assert.equal(htmlToPlain(html), text);
     assert.equal(plainToHtml('  \n\n '), '');
     assert.equal(htmlToPlain('<p>2+2&nbsp;?</p>'), '2+2 ?');
+  });
+});
+
+describe('assignment draft validation', () => {
+  const a = (over: Partial<AssignmentDraftDto> = {}): AssignmentDraftDto => ({
+    name: 'TP', intro: '', allowSubmissionsFromDate: '2027-01-01T08:00:00.000Z', dueDate: '2027-01-08T08:00:00.000Z', cutoffDate: null,
+    gradingDueDate: null, maxGrade: 20, onlineText: true, fileSubmissions: false, maxFiles: 1, maxFileBytes: 0, visible: true, ...over,
+  });
+
+  test('a complete draft has no problems', () => {
+    assert.deepEqual(assignmentIssues(a()), []);
+    assert.deepEqual(assignmentIssues(a({ allowSubmissionsFromDate: null })), []);
+  });
+
+  test('name, due date and submission types are required', () => {
+    assert.deepEqual(assignmentIssues(a({ name: '  ', dueDate: null, onlineText: false })), ['name', 'dueDate', 'submissionTypes']);
+  });
+
+  test('dates must be in order (like Moodle: due after opening, cut-off and grading not before the due date)', () => {
+    assert.deepEqual(assignmentIssues(a({ dueDate: '2027-01-01T08:00:00.000Z' })), ['dates']);
+    assert.deepEqual(assignmentIssues(a({ cutoffDate: '2027-01-07T08:00:00.000Z' })), ['cutoffDate']);
+    assert.deepEqual(assignmentIssues(a({ cutoffDate: '2027-01-08T08:00:00.000Z', gradingDueDate: '2027-01-02T08:00:00.000Z' })), ['gradingDueDate']);
+  });
+
+  test('grade and file limits', () => {
+    assert.deepEqual(assignmentIssues(a({ maxGrade: 0 })), ['maxGrade']);
+    assert.deepEqual(assignmentIssues(a({ maxGrade: 101 })), ['maxGrade']);
+    // File limits only matter with file submissions.
+    assert.deepEqual(assignmentIssues(a({ maxFiles: 0 })), []);
+    assert.deepEqual(assignmentIssues(a({ fileSubmissions: true, maxFiles: 0, maxFileBytes: -1 })), ['maxFiles', 'maxFileBytes']);
+    assert.deepEqual(assignmentIssues(a({ onlineText: false, fileSubmissions: true, maxFiles: 3, maxFileBytes: 5 * 1024 * 1024 })), []);
   });
 });

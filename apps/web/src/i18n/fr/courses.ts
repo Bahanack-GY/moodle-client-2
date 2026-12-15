@@ -13,6 +13,7 @@ export default {
     progress: 'Progression du cours {{name}}',
   },
   list: {
+    createOffline: 'Créer un cours demande une connexion.',
     subtitle_one: '{{count}} cours',
     subtitle_other: '{{count}} cours',
     toolbar: 'Filtres des cours',
